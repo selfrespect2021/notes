@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نقط المراقبة المستمرة — مدرسة طه حسين</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{
+  --ink:#16302b; --muted:#5d6f6a; --line:#dde5e2; --paper:#f6f8f7; --card:#fff;
+  --brand:#0f6b5c; --brand2:#0b4f44; --accent:#c8902a; --soft:#e7f2ef;
+  --ok:#1d7a4a; --warn:#b5651d; --bad:#b3261e; --r:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:'Cairo',Tahoma,sans-serif;color:var(--ink);background:var(--paper);min-height:100vh;display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+.hidden{display:none!important}
+
+/* ===== الترويسة ===== */
+.top{background:linear-gradient(135deg,var(--brand2),var(--brand));color:#fff;padding:18px 16px 70px;text-align:center;position:relative}
+.top .ministry{font-size:13px;opacity:.85;line-height:1.7}
+.top .school{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:10px}
+.top .logo{width:58px;height:58px;border-radius:50%;background:#fff;object-fit:contain;padding:3px}
+.top h1{margin:6px 0 0;font-size:clamp(22px,4.5vw,32px);font-weight:800}
+.top .year{display:inline-block;margin-top:6px;background:rgba(255,255,255,.14);border-radius:99px;padding:2px 14px;font-size:13px}
+main{flex:1;width:100%;max-width:960px;margin:-50px auto 0;padding:0 14px 30px;position:relative}
+.card{background:var(--card);border-radius:var(--r);box-shadow:0 6px 24px rgba(15,60,50,.08);padding:22px;margin-bottom:16px}
+.notice{background:#fff8e8;border:1px solid #f0d9a6;color:#6b4a0f;border-radius:12px;padding:12px 16px;margin-bottom:14px;white-space:pre-line}
+.error{background:#fdecea;border:1px solid #f4c4bf;color:var(--bad);border-radius:12px;padding:10px 14px;margin-top:12px}
+footer{text-align:center;color:var(--muted);font-size:12.5px;padding:16px}
+footer a{color:var(--muted)}
+
+/* ===== البحث ===== */
+.search h2{margin:0 0 4px;font-size:20px}
+.search p.hint{margin:0 0 16px;color:var(--muted);font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.field{flex:1 1 220px;display:flex;flex-direction:column;gap:5px}
+.field label{font-size:13.5px;font-weight:600;color:var(--muted)}
+.inp{border:1.5px solid var(--line);border-radius:11px;padding:11px 14px;font-size:17px;background:#fff;outline:none;transition:border .15s}
+.inp:focus{border-color:var(--brand)}
+#massar{direction:ltr;text-align:center;letter-spacing:2px;font-weight:700;text-transform:uppercase}
+.btn{border:0;border-radius:11px;padding:11px 20px;font-weight:700;cursor:pointer;background:var(--brand);color:#fff;transition:filter .15s,transform .05s}
+.btn:hover{filter:brightness(1.08)} .btn:active{transform:translateY(1px)}
+.btn.big{font-size:17px;padding:12px 26px;align-self:flex-end}
+.btn.ghost{background:var(--soft);color:var(--brand2)}
+.btn.light{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+.btn.danger{background:#fdecea;color:var(--bad)}
+.btn:disabled{opacity:.55;cursor:default}
+
+/* ===== النتيجة ===== */
+.who{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.who .name{font-size:22px;font-weight:800}
+.who .meta{color:var(--muted);font-size:14px}
+.chip{display:inline-block;background:var(--soft);color:var(--brand2);border-radius:99px;padding:2px 12px;font-size:13px;font-weight:600}
+.sem-title{font-size:17px;font-weight:800;margin:18px 0 8px;color:var(--brand2);display:flex;align-items:center;gap:8px}
+.sem-title:before{content:"";width:6px;height:20px;background:var(--accent);border-radius:3px}
+.exam{border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}
+.exam-head{display:flex;justify-content:space-between;align-items:center;background:var(--soft);padding:10px 14px;font-weight:700;gap:8px;flex-wrap:wrap}
+.avg{font-size:15px}.avg b{font-size:20px;color:var(--brand2)}
+.subjects{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;padding:12px}
+.subj{border:1px solid var(--line);border-radius:11px;padding:10px 12px;background:#fff}
+.subj .sname{font-weight:700;font-size:15px;margin-bottom:6px;display:flex;justify-content:space-between;gap:6px}
+.comp{display:flex;justify-content:space-between;font-size:14px;padding:3px 0;border-top:1px dashed var(--line)}
+.comp:first-of-type{border-top:0}
+.score{font-weight:800;direction:ltr}
+.s-ok{color:var(--ok)} .s-mid{color:var(--warn)} .s-low{color:var(--bad)} .s-abs{color:var(--muted);font-weight:600}
+.big-score{font-size:24px;font-weight:800;direction:ltr}
+.mention{font-size:12.5px;border-radius:99px;padding:1px 10px;background:#eef4f2;color:var(--brand2);font-weight:700}
+.empty{color:var(--muted);text-align:center;padding:24px}
+
+/* ===== لوحة الأستاذ ===== */
+.admin-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{border:0;background:#fff;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:700;color:var(--muted);box-shadow:0 2px 8px rgba(0,0,0,.05)}
+.tab.on{background:var(--brand);color:#fff}
+.status{font-size:13px;color:var(--muted)}
+.status.dirty{color:var(--warn);font-weight:700}
+.drop{border:2px dashed #b8cdc7;border-radius:14px;padding:28px;text-align:center;cursor:pointer;background:#fbfdfc;transition:.15s}
+.drop.over{background:var(--soft);border-color:var(--brand)}
+.drop b{color:var(--brand2)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle}
+th{background:#f2f6f5;font-weight:700;position:sticky;top:0;z-index:1}
+.tbl-wrap{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:12px}
+.grade-inp{width:70px;border:1.5px solid var(--line);border-radius:8px;padding:5px;text-align:center;direction:ltr;font-weight:700}
+.grade-inp:focus{border-color:var(--brand);outline:none}
+.grade-inp.bad{border-color:var(--bad);background:#fdecea}
+.abs-sel{border:1.5px solid var(--line);border-radius:8px;padding:4px;font-size:13px}
+.mono{direction:ltr;font-family:Consolas,monospace;font-size:13px}
+.switch{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.switch input{width:20px;height:20px;accent-color:var(--brand)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.pub-list label{display:flex;align-items:center;gap:8px;padding:6px 0}
+.pub-list input{width:18px;height:18px;accent-color:var(--brand)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--soft);border-radius:12px;padding:12px;text-align:center}
+.kpi b{display:block;font-size:24px;color:var(--brand2)}
+.small{font-size:12.5px;color:var(--muted)}
+.demo-banner{background:#eef1ff;border:1px solid #c9d1fb;color:#2a3a8a;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:14px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 20px;border-radius:12px;z-index:50;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+
+@media print{
+  .top{padding:10px;background:none;color:#000}
+  main{margin:0;max-width:none}
+  .card{box-shadow:none;border:1px solid #ccc}
+  .no-print,footer,.search{display:none!important}
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="ministry">المملكة المغربية — وزارة التربية الوطنية والتعليم الأولي والتكوين المهني والتأهيل<br>
+  الأكاديمية الجهوية للتربية والتكوين مراكش–آسفي — المديرية الإقليمية باليوسفية</div>
+  <div class="school"><img id="logoImg" class="logo hidden" alt=""><div>
+    <h1 id="siteTitle">نقط المراقبة المستمرة</h1>
+    <div style="font-weight:700">مدرسة طه حسين</div>
+  </div></div>
+  <span class="year" id="siteYear">السنة الدراسية 2026/2027</span>
+</header>
+
+<main>
+  <!-- ================= فضاء التلميذ ================= -->
+  <section id="studentView">
+    <div id="noticeBox" class="notice hidden"></div>
+    <div class="card search no-print" id="searchCard">
+      <h2>اطّلع على نقطك</h2>
+      <p class="hint">أدخل رقم مسار الخاص بك (مثال: G170042833) ثم اضغط «عرض النقط».</p>
+      <form id="lookupForm" class="row" autocomplete="off">
+        <div class="field">
+          <label for="massar">رقم مسار</label>
+          <input id="massar" class="inp" maxlength="12" placeholder="G000000000" required>
+        </div>
+        <button class="btn big" id="lookupBtn">عرض النقط</button>
+      </form>
+      <div id="lookupError" class="error hidden"></div>
+    </div>
+    <div id="closedCard" class="card empty hidden">
+      <div style="font-size:42px">🔒</div>
+      <h2 style="margin:6px 0">الاطلاع على النقط غير متاح حالياً</h2>
+      <p>سيُفتح الموقع من طرف الأستاذ عند نشر النقط.</p>
+    </div>
+    <div id="resultCard" class="card hidden"></div>
+  </section>
+
+  <!-- ================= فضاء الأستاذ ================= -->
+  <section id="adminView" class="hidden">
+    <div id="demoBanner" class="demo-banner hidden">
+      <b>وضع التجربة:</b> الموقع غير مربوط بعد بالخادم (Google Sheets)، فالمعطيات تُحفظ في هذا المتصفح فقط. كلمة المرور التجريبية: <b class="mono">1234</b>
+    </div>
+
+    <div class="card" id="loginCard">
+      <h2 style="margin-top:0">فضاء الأستاذ</h2>
+      <form id="loginForm" class="row">
+        <div class="field"><label for="pw">كلمة المرور</label><input id="pw" type="password" class="inp" required></div>
+        <button class="btn big">دخول</button>
+      </form>
+      <div id="loginError" class="error hidden"></div>
+      <p class="small" style="margin-top:14px"><a href="#" id="backToStudent1">← الرجوع إلى فضاء التلميذ</a></p>
+    </div>
+
+    <div id="panel" class="hidden">
+      <div class="admin-bar">
+        <div class="tabs">
+          <button class="tab on" data-tab="tImport">📥 الاستيراد</button>
+          <button class="tab" data-tab="tEntry">✏️ إدخال النقط</button>
+          <button class="tab" data-tab="tStudents">👥 التلاميذ</button>
+          <button class="tab" data-tab="tSettings">⚙️ التحكم في الموقع</button>
+        </div>
+        <div class="row" style="align-items:center">
+          <span id="saveStatus" class="status">لا توجد تعديلات</span>
+          <button class="btn" id="saveBtn">💾 حفظ ونشر</button>
+          <button class="btn light" id="logoutBtn">خروج</button>
+        </div>
+      </div>
+
+      <!-- الاستيراد -->
+      <div class="card tabpane" id="tImport">
+        <h3 style="margin-top:0">استيراد ملفات مسار (export_notesCC)</h3>
+        <div class="drop" id="drop">
+          <div style="font-size:34px">📄</div>
+          <b>اسحب ملفات Excel هنا</b> أو انقر للاختيار — يمكن اختيار عدة ملفات دفعة واحدة
+          <div class="small">تُقرأ لائحة التلاميذ والمادة والفرض والدورة تلقائياً، وكذلك النقط إن كانت مدخلة في الملف</div>
+          <input type="file" id="fileInp" accept=".xlsx,.xls" multiple hidden>
+        </div>
+        <div id="importLog" style="margin-top:14px"></div>
+        <h3>الفروض المسجلة</h3>
