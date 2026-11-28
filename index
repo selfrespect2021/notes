@@ -188,3 +188,569 @@ th{background:#f2f6f5;font-weight:700;position:sticky;top:0;z-index:1}
         </div>
         <div id="importLog" style="margin-top:14px"></div>
         <h3>الفروض المسجلة</h3>
+        <div id="assessList"></div>
+      </div>
+
+      <!-- إدخال النقط -->
+      <div class="card tabpane hidden" id="tEntry">
+        <div class="row" style="margin-bottom:12px">
+          <div class="field"><label>القسم</label><select id="eClass" class="inp"></select></div>
+          <div class="field"><label>الدورة / الفرض</label><select id="eExam" class="inp"></select></div>
+          <div class="field"><label>المادة</label><select id="eSubj" class="inp"></select></div>
+        </div>
+        <div id="entryInfo" class="small" style="margin-bottom:8px"></div>
+        <div class="tbl-wrap" id="entryTable"></div>
+        <p class="small">اضغط Enter للانتقال إلى التلميذ الموالي. اختر «متغيب» إن لم يجتز التلميذ الفرض.</p>
+      </div>
+
+      <!-- التلاميذ -->
+      <div class="card tabpane hidden" id="tStudents">
+        <div class="kpis" id="kpis"></div>
+        <div class="row" style="margin-bottom:10px">
+          <input id="stSearch" class="inp" placeholder="بحث بالاسم أو رقم مسار…" style="flex:1">
+          <select id="stClass" class="inp" style="flex:0 1 200px"></select>
+        </div>
+        <div class="tbl-wrap" id="stTable"></div>
+      </div>
+
+      <!-- الإعدادات -->
+      <div class="card tabpane hidden" id="tSettings">
+        <div class="grid2">
+          <div>
+            <h3 style="margin-top:0">حالة الموقع</h3>
+            <label class="switch"><input type="checkbox" id="sOpen"> <span><b>الموقع مفتوح للتلاميذ</b><br><span class="small">عند الإغلاق تظهر رسالة «غير متاح حالياً»</span></span></label>
+            <div class="field" style="margin-top:12px"><label>عنوان الموقع</label><input id="sTitle" class="inp"></div>
+            <div class="field" style="margin-top:10px"><label>السنة الدراسية</label><input id="sYear" class="inp"></div>
+            <div class="field" style="margin-top:10px"><label>سلّم التنقيط</label>
+              <select id="sScale" class="inp"><option value="10">على 10</option><option value="20">على 20</option></select></div>
+            <div class="field" style="margin-top:10px"><label>إعلان يظهر للتلاميذ (اختياري)</label><textarea id="sMsg" class="inp" rows="3"></textarea></div>
+            <div class="field" style="margin-top:10px"><label>شعار المدرسة (اختياري)</label>
+              <div class="row"><input type="file" id="sLogo" accept="image/*" class="inp" style="flex:1"><button class="btn danger" id="sLogoDel" type="button">حذف</button></div></div>
+          </div>
+          <div>
+            <h3 style="margin-top:0">الفروض المنشورة</h3>
+            <p class="small">لا يرى التلاميذ إلا نقط الفروض المؤشر عليها — يمكنك إدخال النقط ثم نشرها لاحقاً.</p>
+            <div class="pub-list" id="pubList"></div>
+            <h3>تصدير ونسخ احتياطي</h3>
+            <div class="row">
+              <button class="btn ghost" id="exportXlsx" type="button">⬇️ Excel لكل النقط</button>
+              <button class="btn ghost" id="backupJson" type="button">⬇️ نسخة احتياطية</button>
+              <label class="btn ghost" style="display:inline-block">⬆️ استرجاع<input type="file" id="restoreJson" accept=".json" hidden></label>
+            </div>
+            <div id="pwBox" class="hidden">
+              <h3>تغيير كلمة المرور</h3>
+              <div class="row"><input id="newPw" type="password" class="inp" placeholder="6 أحرف على الأقل" style="flex:1"><button class="btn ghost" id="pwBtn" type="button">تغيير</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="no-print">© مدرسة طه حسين — اليوسفية · <a href="#admin" id="adminLink">فضاء الأستاذ</a></footer>
+
+<script>
+/* =====================================================================
+   ضع هنا رابط Google Apps Script (Web app) الذي ينتهي بـ /exec
+   اتركه فارغاً لتجربة الموقع محلياً (وضع التجربة).
+   ===================================================================== */
+const API_URL = '';
+
+/* ===================== أدوات عامة ===================== */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+const normId = s => String(s || '').replace(/\s+/g, '').toUpperCase();
+const normDate = s => {
+  s = String(s || '').trim();
+  let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+  if (m) return m[1].padStart(2,'0') + '-' + m[2].padStart(2,'0') + '-' + m[3];
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return m[3] + '-' + m[2] + '-' + m[1];
+  return s;
+};
+function toast(msg, ms = 2600) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+const DEMO = !API_URL;
+const defaultConfig = () => ({ settings: { open: true, title: 'نقط المراقبة المستمرة', message: '', scale: 10, published: [], logo: '', year: '2026/2027' }, assessments: [] });
+
+/* ===================== طبقة الاتصال ===================== */
+const api = {
+  async get(params) {
+    if (DEMO) return demo.get(params);
+    const r = await fetch(API_URL + '?' + new URLSearchParams(params));
+    return r.json();
+  },
+  async post(body) {
+    if (DEMO) return demo.post(body);
+    const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+    return r.json();
+  }
+};
+/* نسخة محلية تحاكي الخادم (وضع التجربة) */
+const demo = {
+  db() { try { return JSON.parse(localStorage.getItem('cc_demo_db')) || { config: defaultConfig(), students: [], pw: '1234' }; } catch { return { config: defaultConfig(), students: [], pw: '1234' }; } },
+  put(d) { try { localStorage.setItem('cc_demo_db', JSON.stringify(d)); } catch (e) { alert('تعذر الحفظ المحلي: ' + e.message); } },
+  pub(s) { return { open: s.open, title: s.title, message: s.message, scale: s.scale, logo: s.logo, year: s.year }; },
+  async get(p) {
+    const d = this.db(), s = d.config.settings;
+    if (p.action === 'info') return { ok: true, settings: this.pub(s) };
+    if (p.action === 'lookup') {
+      if (!s.open) return { ok: false, error: 'closed' };
+      const st = d.students.find(x => normId(x.m) === normId(p.massar));
+      if (!st) return { ok: false, error: 'notfound' };
+      const pub = new Set(s.published || []), g = {};
+      for (const sem in st.g) for (const ex in st.g[sem]) if (pub.has(sem + '|' + ex)) { (g[sem] ||= {})[ex] = st.g[sem][ex]; }
+      return { ok: true, student: { m: st.m, n: st.n, c: st.c, g } };
+    }
+  },
+  async post(b) {
+    const d = this.db();
+    if (b.password !== d.pw) return { ok: false, error: 'auth' };
+    if (b.action === 'check') return { ok: true };
+    if (b.action === 'load') return { ok: true, config: d.config, students: d.students };
+    if (b.action === 'save') { if (b.config) d.config = b.config; if (b.students) d.students = b.students; this.put(d); return { ok: true }; }
+    if (b.action === 'password') { d.pw = b.newPassword; this.put(d); return { ok: true }; }
+  }
+};
+
+/* ===================== التقديرات ===================== */
+function mention(v, scale) {
+  const f = v / scale;
+  if (f >= .9) return 'ممتاز'; if (f >= .8) return 'حسن جداً'; if (f >= .7) return 'حسن';
+  if (f >= .6) return 'مستحسن'; if (f >= .5) return 'متوسط'; return 'دون المتوسط';
+}
+const scoreCls = (v, scale) => v / scale >= .7 ? 's-ok' : v / scale >= .5 ? 's-mid' : 's-low';
+const fmt = v => (Math.round(v * 100) / 100).toString().replace('.', ',');
+const isNum = v => typeof v === 'number' && !isNaN(v);
+const examAvg = (subjMap) => {
+  const subjAvgs = [];
+  for (const sub in subjMap) {
+    const vals = Object.values(subjMap[sub]).map(c => c.v).filter(isNum);
+    if (vals.length) subjAvgs.push(vals.reduce((a, b) => a + b, 0) / vals.length);
+  }
+  return subjAvgs.length ? subjAvgs.reduce((a, b) => a + b, 0) / subjAvgs.length : null;
+};
+
+/* ===================== فضاء التلميذ ===================== */
+let pubSettings = null;
+function applyBranding(s) {
+  if (!s) return;
+  $('#siteTitle').textContent = s.title || 'نقط المراقبة المستمرة';
+  document.title = (s.title || 'نقط المراقبة المستمرة') + ' — مدرسة طه حسين';
+  $('#siteYear').textContent = 'السنة الدراسية ' + (s.year || '');
+  if (s.logo) { $('#logoImg').src = s.logo; $('#logoImg').classList.remove('hidden'); } else $('#logoImg').classList.add('hidden');
+}
+async function initStudent() {
+  try {
+    const r = await api.get({ action: 'info' });
+    pubSettings = r.settings; applyBranding(pubSettings);
+    $('#noticeBox').classList.toggle('hidden', !pubSettings.message);
+    $('#noticeBox').textContent = pubSettings.message || '';
+    const closed = !pubSettings.open;
+    $('#closedCard').classList.toggle('hidden', !closed);
+    $('#searchCard').classList.toggle('hidden', closed);
+    if (closed) $('#resultCard').classList.add('hidden');
+  } catch (e) {
+    showLookupError('تعذّر الاتصال بالخادم. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.');
+  }
+}
+function showLookupError(msg) { const b = $('#lookupError'); b.textContent = msg; b.classList.toggle('hidden', !msg); }
+
+$('#lookupForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  showLookupError('');
+  const massar = normId($('#massar').value);
+  if (!/^[A-Z]\d{6,11}$/.test(massar)) return showLookupError('رقم مسار غير صحيح: يبدأ بحرف متبوع بأرقام، مثل G170042833');
+  const btn = $('#lookupBtn'); btn.disabled = true; btn.textContent = 'جارٍ البحث…';
+  try {
+    const r = await api.get({ action: 'lookup', massar });
+    if (!r.ok) {
+      $('#resultCard').classList.add('hidden');
+      if (r.error === 'closed') { initStudent(); return; }
+      showLookupError(r.error === 'rate' ? 'محاولات كثيرة. أعد المحاولة بعد بضع دقائق.' : 'لم نجد تلميذاً بهذا الرقم. تحقق من رقم مسار.');
+      return;
+    }
+    renderResult(r.student);
+  } catch (err) { showLookupError('تعذّر الاتصال بالخادم. أعد المحاولة.'); }
+  finally { btn.disabled = false; btn.textContent = 'عرض النقط'; }
+});
+
+function renderResult(st) {
+  const scale = Number(pubSettings?.scale) || 10;
+  let html = `<div class="who"><div><div class="name">${esc(st.n)}</div>
+    <div class="meta">رقم مسار: <span class="mono">${esc(st.m)}</span> · القسم: <span class="chip">${esc(st.c)}</span></div></div>
+    <div class="no-print row"><button class="btn light" onclick="window.print()">🖨️ طباعة</button>
+    <button class="btn ghost" onclick="newSearch()">بحث جديد</button></div></div>`;
+  const sems = Object.keys(st.g || {});
+  if (!sems.length) html += `<div class="empty">لا توجد نقط منشورة لك بعد.</div>`;
+  for (const sem of sems) {
+    html += `<div class="sem-title">${esc(sem)}</div>`;
+    for (const ex of Object.keys(st.g[sem])) {
+      const subjMap = st.g[sem][ex], avg = examAvg(subjMap);
+      const hasAny = Object.values(subjMap).some(cm => Object.values(cm).some(c => isNum(c.v) || c.a));
+      if (!hasAny) { html += `<div class="exam"><div class="exam-head"><span>📝 ${esc(ex)}</span></div><div class="empty">لم تُدخل النقط بعد.</div></div>`; continue; }
+      html += `<div class="exam"><div class="exam-head"><span>📝 ${esc(ex)}</span>
+        ${avg !== null ? `<span class="avg">المعدل: <b>${fmt(avg)}</b> / ${scale} <span class="mention">${mention(avg, scale)}</span></span>` : ''}</div><div class="subjects">`;
+      for (const sub of Object.keys(subjMap)) {
+        const comps = subjMap[sub], keys = Object.keys(comps);
+        if (!keys.some(k => isNum(comps[k].v) || comps[k].a)) continue; // مادة بدون نقط بعد
+        const single = keys.length === 1;
+        const vals = keys.map(k => comps[k].v).filter(isNum);
+        const sAvg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+        const cell = c => isNum(c.v) ? `<span class="score ${scoreCls(c.v, scale)}">${fmt(c.v)}</span>`
+          : c.a ? `<span class="s-abs">متغيب${c.a !== 'متغيب' ? ' (' + esc(c.a) + ')' : ''}</span>` : `<span class="s-abs">—</span>`;
+        html += `<div class="subj"><div class="sname"><span>${esc(sub)}</span>`;
+        if (single) html += `<span class="big-score ${isNum(comps[keys[0]].v) ? scoreCls(comps[keys[0]].v, scale) : 's-abs'}">${isNum(comps[keys[0]].v) ? fmt(comps[keys[0]].v) : (comps[keys[0]].a ? 'متغيب' : '—')}</span></div>`;
+        else {
+          html += sAvg !== null ? `<span class="score ${scoreCls(sAvg, scale)}">${fmt(sAvg)}</span></div>` : `</div>`;
+          for (const k of keys) html += `<div class="comp"><span>${esc(k)}</span>${cell(comps[k])}</div>`;
+        }
+        html += `</div>`;
+      }
+      html += `</div></div>`;
+    }
+  }
+  html += `<p class="small" style="text-align:center;margin-bottom:0">النقط على ${scale} · المعدل محسوب على المواد المتوفرة نقطها</p>`;
+  const rc = $('#resultCard'); rc.innerHTML = html; rc.classList.remove('hidden');
+  rc.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function newSearch() { $('#resultCard').classList.add('hidden'); $('#massar').value = ''; $('#massar').focus(); }
+
+/* ===================== فضاء الأستاذ ===================== */
+let PW = '';
+let state = { config: defaultConfig(), students: {} }; // students: {massar: {m,n,c,b,g}}
+let dirty = false;
+function setDirty(v = true) {
+  dirty = v; const s = $('#saveStatus');
+  s.textContent = v ? '● تعديلات غير محفوظة' : 'كل التعديلات محفوظة';
+  s.classList.toggle('dirty', v);
+}
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+function showView() {
+  const admin = location.hash === '#admin';
+  $('#studentView').classList.toggle('hidden', admin);
+  $('#adminView').classList.toggle('hidden', !admin);
+  $('#demoBanner').classList.toggle('hidden', !DEMO);
+  if (!admin) initStudent();
+}
+window.addEventListener('hashchange', showView);
+$('#backToStudent1').onclick = e => { e.preventDefault(); location.hash = ''; };
+
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pw = $('#pw').value; $('#loginError').classList.add('hidden');
+  try {
+    const r = await api.post({ action: 'load', password: pw });
+    if (!r.ok) { $('#loginError').textContent = 'كلمة المرور غير صحيحة.'; $('#loginError').classList.remove('hidden'); return; }
+    PW = pw;
+    state.config = Object.assign(defaultConfig(), r.config || {});
+    state.config.settings = Object.assign(defaultConfig().settings, state.config.settings || {});
+    state.students = {};
+    (r.students || []).forEach(s => state.students[normId(s.m)] = s);
+    $('#loginCard').classList.add('hidden'); $('#panel').classList.remove('hidden');
+    $('#pwBox').classList.remove('hidden');
+    setDirty(false); renderAll();
+  } catch (err) { $('#loginError').textContent = 'تعذّر الاتصال بالخادم: ' + err.message; $('#loginError').classList.remove('hidden'); }
+});
+$('#logoutBtn').onclick = () => {
+  if (dirty && !confirm('توجد تعديلات غير محفوظة. الخروج دون حفظ؟')) return;
+  PW = ''; dirty = false; $('#pw').value = ''; $('#panel').classList.add('hidden'); $('#loginCard').classList.remove('hidden'); location.hash = '';
+};
+$$('.tab').forEach(t => t.onclick = () => {
+  $$('.tab').forEach(x => x.classList.toggle('on', x === t));
+  $$('.tabpane').forEach(p => p.classList.toggle('hidden', p.id !== t.dataset.tab));
+  renderAll();
+});
+
+$('#saveBtn').onclick = async () => {
+  const btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'جارٍ الحفظ…';
+  try {
+    const r = await api.post({ action: 'save', password: PW, config: state.config, students: Object.values(state.students) });
+    if (!r.ok) throw new Error(r.error === 'auth' ? 'كلمة المرور لم تعد صالحة' : r.error);
+    setDirty(false); toast('✅ تم الحفظ والنشر على الموقع');
+  } catch (e) { alert('فشل الحفظ: ' + e.message); }
+  finally { btn.disabled = false; btn.textContent = '💾 حفظ ونشر'; }
+};
+
+/* ---------- استيراد ملفات مسار ---------- */
+const drop = $('#drop');
+drop.onclick = () => $('#fileInp').click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); importFiles([...e.dataTransfer.files]); };
+$('#fileInp').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
+
+function findAfter(rows, label) {
+  for (const row of rows.slice(0, 15)) for (let i = 0; i < row.length; i++)
+    if (row[i] && clean(row[i]).replace(/:/g, '').trim() === label) {
+      for (let j = i + 1; j < row.length; j++) if (row[j] !== null && clean(row[j]).replace(/:/g, '') !== '') return clean(row[j]);
+    }
+  return '';
+}
+function parseMassar(wb) {
+  const ws = wb.Sheets['NotesCC'] || wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true });
+  const hi = rows.findIndex(r => r && r[2] && /رقم\s*التلميذ/.test(String(r[2])));
+  if (hi < 0) throw new Error('لم يتم العثور على جدول التلاميذ — هل هذا ملف export_notesCC من مسار؟');
+  const hdr = rows[hi], sub = rows[hi + 1] || [];
+  const comps = [];
+  for (let c = 6; c < hdr.length; c += 2) {
+    if (!hdr[c] || !/النقطة/.test(String(sub[c] || ''))) break;
+    comps.push({ name: clean(hdr[c]), col: c });
+  }
+  const meta = {
+    cls: findAfter(rows, 'القسم'), subj: findAfter(rows, 'المادة'), exam: findAfter(rows, 'نقط'),
+    sem: findAfter(rows, 'الدورة'), year: findAfter(rows, 'السنة الدراسية'), level: findAfter(rows, 'المستوى')
+  };
+  if (!meta.cls || !meta.subj || !comps.length) throw new Error('تعذّر قراءة القسم أو المادة');
+  const students = [];
+  for (let r = hi + 2; r < rows.length; r++) {
+    const row = rows[r]; if (!row || !row[2]) continue;
+    const m = normId(row[2]); if (!/^[A-Z]\d+$/.test(m)) continue;
+    const grades = {};
+    comps.forEach(cp => {
+      const raw = row[cp.col], ab = row[cp.col + 1];
+      const v = raw === null || raw === '' ? null : Number(String(raw).replace(',', '.'));
+      grades[cp.name] = { v: isNum(v) ? v : null, a: ab ? clean(ab) : '' };
+    });
+    students.push({ m, n: clean(row[3]), b: normDate(row[5]), grades });
+  }
+  return { meta, comps: comps.map(c => c.name), students };
+}
+async function importFiles(files) {
+  const log = $('#importLog'); let html = '';
+  for (const f of files) {
+    try {
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      const { meta, comps, students } = parseMassar(wb);
+      const A = state.config.assessments;
+      let a = A.find(x => x.c === meta.cls && x.sem === meta.sem && x.exam === meta.exam && x.subj === meta.subj);
+      if (!a) { a = { c: meta.cls, sem: meta.sem, exam: meta.exam, subj: meta.subj, comps, level: meta.level }; A.push(a); }
+      else a.comps = [...new Set([...a.comps, ...comps])];
+      if (meta.year) state.config.settings.year = meta.year;
+      let graded = 0;
+      for (const s of students) {
+        const st = state.students[s.m] ||= { m: s.m, n: s.n, c: meta.cls, b: s.b, g: {} };
+        st.n = s.n; st.c = meta.cls; if (s.b) st.b = s.b;
+        const slot = ((st.g[meta.sem] ||= {})[meta.exam] ||= {})[meta.subj] ||= {};
+        for (const cp of comps) {
+          const ng = s.grades[cp];
+          // لا نمسح نقطة موجودة بخانة فارغة في الملف
+          if (isNum(ng.v) || ng.a || !slot[cp]) slot[cp] = ng;
+          if (isNum(ng.v)) graded++;
+        }
+      }
+      html += `<div class="notice" style="background:#eef8f2;border-color:#bfe3cc;color:#14532d">✅ <b>${esc(f.name)}</b> — ${esc(meta.cls)} · ${esc(meta.subj)} · ${esc(meta.exam)} (${esc(meta.sem)}) — ${students.length} تلميذ${graded ? ' · ' + graded + ' نقطة مستوردة' : ''}</div>`;
+    } catch (e) { html += `<div class="error">❌ <b>${esc(f.name)}</b>: ${esc(e.message)}</div>`; }
+  }
+  log.innerHTML = html; setDirty(); renderAll();
+}
+
+/* ---------- عرض الفروض ---------- */
+const examKey = a => a.sem + '|' + a.exam;
+function renderAssessList() {
+  const A = state.config.assessments;
+  if (!A.length) { $('#assessList').innerHTML = '<div class="empty">لم يتم استيراد أي ملف بعد.</div>'; return; }
+  const sorted = [...A].sort((x, y) => (x.c + x.sem + x.exam + x.subj).localeCompare(y.c + y.sem + y.exam + y.subj, 'ar'));
+  let h = '<div class="tbl-wrap"><table><tr><th>القسم</th><th>الدورة</th><th>الفرض</th><th>المادة</th><th>المكونات</th><th>النقط المدخلة</th><th></th></tr>';
+  for (const a of sorted) {
+    const sts = Object.values(state.students).filter(s => s.c === a.c);
+    const done = sts.filter(s => a.comps.every(cp => { const g = s.g?.[a.sem]?.[a.exam]?.[a.subj]?.[cp]; return g && (isNum(g.v) || g.a); })).length;
+    const i = A.indexOf(a);
+    h += `<tr><td><span class="chip">${esc(a.c)}</span></td><td>${esc(a.sem)}</td><td>${esc(a.exam)}</td><td><b>${esc(a.subj)}</b></td><td class="small">${a.comps.map(esc).join('، ')}</td>
+      <td>${done} / ${sts.length}</td><td><button class="btn ghost" style="padding:4px 10px" onclick="goEntry(${i})">إدخال</button>
+      <button class="btn danger" style="padding:4px 10px" onclick="delAssess(${i})">حذف</button></td></tr>`;
+  }
+  $('#assessList').innerHTML = h + '</table></div>';
+}
+function delAssess(i) {
+  const a = state.config.assessments[i];
+  if (!confirm(`حذف ${a.subj} — ${a.exam} (${a.c}) مع نقطه؟`)) return;
+  Object.values(state.students).forEach(s => { if (s.c === a.c) delete s.g?.[a.sem]?.[a.exam]?.[a.subj]; });
+  state.config.assessments.splice(i, 1); setDirty(); renderAll();
+}
+function goEntry(i) {
+  const a = state.config.assessments[i];
+  $$('.tab').find(t => t.dataset.tab === 'tEntry').click();
+  $('#eClass').value = a.c; fillEntrySelectors(); $('#eExam').value = examKey(a); fillEntrySelectors(true); $('#eSubj').value = a.subj; renderEntry();
+}
+
+/* ---------- إدخال النقط ---------- */
+function opts(sel, items, keep) {
+  const old = sel.value;
+  sel.innerHTML = items.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  if (keep && items.some(([v]) => v === old)) sel.value = old;
+}
+function fillEntrySelectors(skipExam) {
+  const A = state.config.assessments;
+  const classes = [...new Set(A.map(a => a.c))].sort();
+  opts($('#eClass'), classes.map(c => [c, c]), true);
+  const c = $('#eClass').value;
+  if (!skipExam) {
+    const ex = [...new Map(A.filter(a => a.c === c).map(a => [examKey(a), a.sem + ' — ' + a.exam])).entries()];
+    opts($('#eExam'), ex, true);
+  }
+  const ek = $('#eExam').value;
+  opts($('#eSubj'), A.filter(a => a.c === c && examKey(a) === ek).map(a => [a.subj, a.subj]), true);
+}
+['#eClass', '#eExam'].forEach(id => $(id).onchange = () => { fillEntrySelectors(id === '#eExam'); renderEntry(); });
+$('#eSubj').onchange = renderEntry;
+
+function renderEntry() {
+  const A = state.config.assessments;
+  if (!A.length) { $('#entryTable').innerHTML = '<div class="empty">استورد ملفات مسار أولاً.</div>'; $('#entryInfo').textContent = ''; return; }
+  const c = $('#eClass').value, ek = $('#eExam').value, subj = $('#eSubj').value;
+  const a = A.find(x => x.c === c && examKey(x) === ek && x.subj === subj);
+  if (!a) { $('#entryTable').innerHTML = ''; return; }
+  const scale = Number(state.config.settings.scale) || 10;
+  const pub = (state.config.settings.published || []).includes(ek);
+  $('#entryInfo').innerHTML = `النقط على ${scale} · هذا الفرض ${pub ? '<b style="color:var(--ok)">منشور للتلاميذ</b>' : '<b style="color:var(--warn)">غير منشور بعد</b> (انشره من «التحكم في الموقع»)'}`;
+  const sts = Object.values(state.students).filter(s => s.c === c).sort((x, y) => x.n.localeCompare(y.n, 'ar'));
+  let h = `<table><tr><th>#</th><th>رقم مسار</th><th>الاسم</th>${a.comps.map(cp => `<th>${esc(cp)}</th>`).join('')}</tr>`;
+  sts.forEach((s, i) => {
+    h += `<tr><td>${i + 1}</td><td class="mono">${esc(s.m)}</td><td>${esc(s.n)}</td>`;
+    a.comps.forEach((cp, j) => {
+      const g = s.g?.[a.sem]?.[a.exam]?.[a.subj]?.[cp] || { v: null, a: '' };
+      h += `<td style="white-space:nowrap"><input class="grade-inp" inputmode="decimal" data-m="${esc(s.m)}" data-cp="${esc(cp)}" data-col="${j}" value="${isNum(g.v) ? String(g.v).replace('.', ',') : ''}">
+        <select class="abs-sel" data-m="${esc(s.m)}" data-cp="${esc(cp)}"><option value="">حاضر</option>
+        ${['متغيب', 'مبرر', 'غير مبرر'].map(o => `<option ${g.a === o ? 'selected' : ''}>${o}</option>`).join('')}</select></td>`;
+    });
+    h += '</tr>';
+  });
+  $('#entryTable').innerHTML = h + '</table>';
+  const slotOf = (m, cp) => {
+    const s = state.students[m];
+    return (((s.g[a.sem] ||= {})[a.exam] ||= {})[a.subj] ||= {})[cp] ||= { v: null, a: '' };
+  };
+  $$('#entryTable .grade-inp').forEach(inp => {
+    inp.oninput = () => {
+      const t = inp.value.trim().replace(',', '.'), v = t === '' ? null : Number(t);
+      const bad = t !== '' && (!isNum(v) || v < 0 || v > scale);
+      inp.classList.toggle('bad', bad);
+      if (bad) return;
+      const g = slotOf(inp.dataset.m, inp.dataset.cp); g.v = v;
+      if (v !== null) { g.a = ''; inp.nextElementSibling.value = ''; }
+      setDirty();
+    };
+    inp.onkeydown = e => {
+      if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const col = $$(`#entryTable .grade-inp[data-col="${inp.dataset.col}"]`), k = col.indexOf(inp);
+      const nx = col[e.key === 'ArrowUp' ? k - 1 : k + 1]; if (nx) { nx.focus(); nx.select(); }
+    };
+  });
+  $$('#entryTable .abs-sel').forEach(sel => sel.onchange = () => {
+    const g = slotOf(sel.dataset.m, sel.dataset.cp); g.a = sel.value;
+    if (sel.value) { g.v = null; sel.previousElementSibling.value = ''; sel.previousElementSibling.classList.remove('bad'); }
+    setDirty();
+  });
+}
+
+/* ---------- التلاميذ ---------- */
+function renderStudents() {
+  const all = Object.values(state.students);
+  const classes = [...new Set(all.map(s => s.c))].sort();
+  opts($('#stClass'), [['', 'كل الأقسام'], ...classes.map(c => [c, c])], true);
+  const pub = state.config.settings.published || [];
+  $('#kpis').innerHTML = `<div class="kpi"><b>${all.length}</b>تلميذ</div><div class="kpi"><b>${classes.length}</b>قسم</div>
+    <div class="kpi"><b>${state.config.assessments.length}</b>مادة/فرض</div><div class="kpi"><b>${pub.length}</b>فرض منشور</div>`;
+  const q = $('#stSearch').value.trim().toUpperCase(), fc = $('#stClass').value;
+  const list = all.filter(s => (!fc || s.c === fc) && (!q || s.n.toUpperCase().includes(q) || s.m.includes(q))).sort((x, y) => (x.c + x.n).localeCompare(y.c + y.n, 'ar'));
+  let h = '<table><tr><th>رقم مسار</th><th>الاسم</th><th>القسم</th><th>تاريخ الازدياد</th><th>نقط مدخلة</th><th></th></tr>';
+  for (const s of list) {
+    let n = 0; for (const sem in s.g) for (const ex in s.g[sem]) for (const sb in s.g[sem][ex]) for (const cp in s.g[sem][ex][sb]) if (isNum(s.g[sem][ex][sb][cp].v)) n++;
+    h += `<tr><td class="mono">${esc(s.m)}</td><td>${esc(s.n)}</td><td>${esc(s.c)}</td><td class="mono">${esc(s.b)}</td><td>${n}</td>
+      <td><button class="btn ghost" style="padding:3px 10px" onclick="previewStudent('${esc(s.m)}')">معاينة</button></td></tr>`;
+  }
+  $('#stTable').innerHTML = list.length ? h + '</table>' : '<div class="empty">لا يوجد تلاميذ.</div>';
+}
+$('#stSearch').oninput = renderStudents; $('#stClass').onchange = renderStudents;
+function previewStudent(m) {
+  const s = state.students[m], pub = new Set(state.config.settings.published || []), g = {};
+  for (const sem in s.g) for (const ex in s.g[sem]) if (pub.has(sem + '|' + ex)) (g[sem] ||= {})[ex] = s.g[sem][ex];
+  pubSettings = Object.assign({}, state.config.settings);
+  location.hash = ''; setTimeout(() => { renderResult({ m: s.m, n: s.n, c: s.c, g }); toast('معاينة كما يراها التلميذ (الفروض المنشورة فقط)'); }, 300);
+}
+
+/* ---------- الإعدادات ---------- */
+function renderSettings() {
+  const s = state.config.settings;
+  $('#sOpen').checked = !!s.open;
+  $('#sTitle').value = s.title || ''; $('#sMsg').value = s.message || ''; $('#sScale').value = String(s.scale || 10); $('#sYear').value = s.year || '';
+  const exams = [...new Map(state.config.assessments.map(a => [examKey(a), a.sem + ' — ' + a.exam])).entries()];
+  $('#pubList').innerHTML = exams.length ? exams.map(([k, t]) => `<label><input type="checkbox" data-k="${esc(k)}" ${(s.published || []).includes(k) ? 'checked' : ''}> ${esc(t)}</label>`).join('')
+    : '<div class="small">ستظهر الفروض هنا بعد الاستيراد.</div>';
+  $$('#pubList input').forEach(cb => cb.onchange = () => {
+    const set = new Set(s.published || []); cb.checked ? set.add(cb.dataset.k) : set.delete(cb.dataset.k);
+    s.published = [...set]; setDirty();
+  });
+}
+const S = () => state.config.settings;
+$('#sOpen').onchange = e => { S().open = e.target.checked; setDirty(); };
+$('#sTitle').oninput = e => { S().title = e.target.value; setDirty(); };
+$('#sYear').oninput = e => { S().year = e.target.value; setDirty(); };
+$('#sMsg').oninput = e => { S().message = e.target.value; setDirty(); };
+$('#sScale').onchange = e => { S().scale = Number(e.target.value); setDirty(); };
+$('#sLogo').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image(); img.onload = () => {
+    const k = Math.min(1, 160 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+    cv.width = img.width * k; cv.height = img.height * k; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    S().logo = cv.toDataURL('image/png'); applyBranding(S()); setDirty(); toast('تمت إضافة الشعار');
+  }; img.src = URL.createObjectURL(f);
+};
+$('#sLogoDel').onclick = () => { S().logo = ''; applyBranding(S()); setDirty(); };
+$('#pwBtn').onclick = async () => {
+  const np = $('#newPw').value; if (np.length < 6) return alert('كلمة المرور قصيرة (6 أحرف على الأقل)');
+  const r = await api.post({ action: 'password', password: PW, newPassword: np });
+  if (r.ok) { PW = np; $('#newPw').value = ''; toast('تم تغيير كلمة المرور'); } else alert('تعذر التغيير');
+};
+
+/* ---------- التصدير والنسخ الاحتياطي ---------- */
+$('#exportXlsx').onclick = () => {
+  const wb = XLSX.utils.book_new();
+  const classes = [...new Set(Object.values(state.students).map(s => s.c))].sort();
+  for (const c of classes) {
+    const A = state.config.assessments.filter(a => a.c === c);
+    const cols = []; A.forEach(a => a.comps.forEach(cp => cols.push({ a, cp, t: `${a.sem} | ${a.exam} | ${a.subj}${a.comps.length > 1 ? ' - ' + cp : ''}` })));
+    const aoa = [['رقم مسار', 'الاسم', 'تاريخ الازدياد', ...cols.map(x => x.t)]];
+    Object.values(state.students).filter(s => s.c === c).sort((x, y) => x.n.localeCompare(y.n, 'ar')).forEach(s => {
+      aoa.push([s.m, s.n, s.b, ...cols.map(({ a, cp }) => { const g = s.g?.[a.sem]?.[a.exam]?.[a.subj]?.[cp]; return g ? (isNum(g.v) ? g.v : g.a ? 'متغيب' : '') : ''; })]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch: 13 }, { wch: 26 }, { wch: 12 }, ...cols.map(() => ({ wch: 18 }))];
+    ws['!views'] = [{ RTL: true }];
+    XLSX.utils.book_append_sheet(wb, ws, c.slice(0, 30));
+  }
+  if (!classes.length) return alert('لا توجد معطيات');
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.writeFile(wb, 'نقط_المراقبة_المستمرة.xlsx');
+};
+$('#backupJson').onclick = () => {
+  const blob = new Blob([JSON.stringify({ config: state.config, students: Object.values(state.students) })], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'نسخة_احتياطية_النقط_' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+};
+$('#restoreJson').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text()); if (!d.config || !d.students) throw 0;
+    if (!confirm('استبدال كل المعطيات الحالية بالنسخة الاحتياطية؟')) return;
+    state.config = d.config; state.students = {}; d.students.forEach(s => state.students[normId(s.m)] = s);
+    setDirty(); renderAll(); toast('تم الاسترجاع — اضغط «حفظ ونشر» لتطبيقه على الموقع');
+  } catch { alert('ملف غير صالح'); }
+  e.target.value = '';
+};
+
+function renderAll() {
+  renderAssessList(); fillEntrySelectors(); renderEntry(); renderStudents(); renderSettings();
+}
+
+showView();
+</script>
+</body>
+</html>
