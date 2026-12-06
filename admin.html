@@ -121,12 +121,13 @@
     <div class="grid">
       <div><label>صاحب المستودع</label><input id="ghOwner" value="selfrespect2021"></div>
       <div><label>اسم المستودع</label><input id="ghRepo" value="notes"></div>
-      <div><label>الفرع</label><input id="ghBranch" value="main"></div>
+      <div><label>الفرع (اتركه فارغاً للتحديد التلقائي)</label><input id="ghBranch" placeholder="تلقائي"></div>
       <div><label>الرمز (Token)</label><input id="ghToken" type="password" autocomplete="off"></div>
     </div>
     <div class="row" style="margin-top:10px">
       <label class="switch"><input type="checkbox" id="rememberToken"> تذكّر الرمز على هذا الجهاز</label>
-      <button id="publish" disabled>نشر على GitHub</button>
+      <button class="ghost" id="ghTest">اختبار الاتصال</button>
+      <button id="publish">نشر على GitHub</button>
     </div>
     <div class="log" id="ghLog"></div>
   </details>
@@ -543,7 +544,7 @@ async function derive(massar, salt, iter) {
   const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt']);
   return { id: hex(bits.slice(32, 48)), key };
 }
-function invalidate() { built = null; $('#download').disabled = true; $('#publish').disabled = true; $('#buildInfo').textContent = ''; $('#prog').style.width = '0'; }
+function invalidate() { built = null; $('#download').disabled = true; $('#buildInfo').textContent = ''; $('#prog').style.width = '0'; }
 
 async function build() {
   // group records by Massar code (a student may come from several files)
@@ -581,7 +582,7 @@ async function build() {
     salt: b64e(salt), iter: ITER, count: entries.length, data: sorted
   };
   $('#buildInfo').textContent = `✔ جاهز: ${entries.length} تلميذ (${((performance.now() - t0) / 1000).toFixed(1)} ث)` + (skipped ? ` — ${skipped} بدون رقم مسار لم يُدرجوا` : '');
-  $('#download').disabled = false; $('#publish').disabled = false; $('#build').disabled = false;
+  $('#download').disabled = false; $('#build').disabled = false;
 }
 
 function download() {
@@ -591,32 +592,86 @@ function download() {
 }
 
 /* ---------- GitHub publish ---------- */
-async function publish() {
-  const owner = $('#ghOwner').value.trim(), repo = $('#ghRepo').value.trim(), branch = $('#ghBranch').value.trim() || 'main', token = $('#ghToken').value.trim();
-  if (!owner || !repo || !token) { alert('أدخل صاحب المستودع واسمه والرمز.'); return; }
-  try { localStorage.setItem(LS + '_gh', JSON.stringify({ owner, repo, branch, token: $('#rememberToken').checked ? token : '' })); } catch (e) {}
-  const api = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/notes.json`;
+function ghParams() {
+  const clean = v => v.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
+  let owner = clean($('#ghOwner').value), repo = clean($('#ghRepo').value);
+  if (owner.includes('/')) [owner, repo] = owner.split('/');           // "owner/repo" pasted in one field
+  repo = (repo || '').replace(/\.git$/, '');
+  const token = $('#ghToken').value.replace(/^\s*(bearer|token)\s+/i, '').replace(/\s+/g, '');
+  return { owner, repo, branch: $('#ghBranch').value.trim(), token };
+}
+
+// checks token + repository + write permission; returns {owner, repo, branch, headers}
+async function ghCheck() {
+  const { owner, repo, branch, token } = ghParams();
+  if (!owner || !repo) throw new Error('اكتب صاحب المستودع (selfrespect2021) واسم المستودع (notes).');
+  if (!token) throw new Error('الصق الرمز (Token) في خانته.');
+  if (!/^(github_pat_|ghp_)/.test(token)) throw new Error('الرمز لا يبدو صحيحاً: يجب أن يبدأ بـ github_pat_ أو ghp_. انسخه كاملاً من GitHub.');
   const headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
-  $('#publish').disabled = true;
+  let r;
+  try { r = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers, cache: 'no-store' }); }
+  catch (e) { throw new Error('تعذّر الاتصال بـ GitHub. تحقق من الإنترنت، ثم أعد المحاولة.'); }
+  if (r.status === 401) throw new Error('الرمز مرفوض: غير صحيح أو انتهت صلاحيته أو حُذف. أنشئ رمزاً جديداً والصقه كاملاً.');
+  if (r.status === 404 || r.status === 403) throw new Error(`لم يُعثر على المستودع ${owner}/${repo} بهذا الرمز. تأكد من الاسمين، ومن أنك اخترت المستودع «${repo}» في Repository access عند إنشاء الرمز.`);
+  if (!r.ok) throw new Error('رد غير متوقع من GitHub (' + r.status + ').');
+  const info = await r.json();
+  if (info.permissions && info.permissions.push === false)
+    throw new Error('الرمز يقرأ المستودع لكن لا يملك صلاحية الكتابة. عدّل الرمز في GitHub: Repository permissions ← Contents ← Read and write.');
+  const br = branch || info.default_branch || 'main';
+  if (branch && branch !== info.default_branch) {
+    const b = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches/${encodeURIComponent(branch)}`, { headers, cache: 'no-store' });
+    if (b.status === 404) throw new Error(`الفرع «${branch}» غير موجود. الفرع الرئيسي لهذا المستودع هو «${info.default_branch}». اترك خانة الفرع فارغة.`);
+  }
+  try { localStorage.setItem(LS + '_gh', JSON.stringify({ owner, repo, branch, token: $('#rememberToken').checked ? token : '' })); } catch (e) {}
+  return { owner, repo, branch: br, headers, isPrivate: info.private };
+}
+
+async function ghTest() {
+  const btn = $('#ghTest'); btn.disabled = true;
   try {
-    let sha;
-    const g = await fetch(api + '?ref=' + encodeURIComponent(branch), { headers, cache: 'no-store' });
-    if (g.ok) sha = (await g.json()).sha;
-    else if (g.status === 401) throw new Error('الرمز غير صحيح أو منتهي الصلاحية.');
-    else if (g.status !== 404) throw new Error('تعذّر الوصول إلى المستودع (' + g.status + ').');
-    const content = b64e(new TextEncoder().encode(JSON.stringify(built)));
-    const p = await fetch(api, { method: 'PUT', headers, body: JSON.stringify({ message: 'تحديث النقط ' + built.updated, content, branch, ...(sha ? { sha } : {}) }) });
-    if (!p.ok) { const e = await p.json().catch(() => ({})); throw new Error((e.message || '') + ' (' + p.status + ')'); }
-    log('#ghLog', `✔ تم النشر. ستظهر النقط على الموقع خلال دقيقة إلى دقيقتين: https://${owner.toLowerCase()}.github.io/${repo}/`, 'ok');
+    const c = await ghCheck();
+    log('#ghLog', `✔ الاتصال سليم: المستودع ${c.owner}/${c.repo}، الفرع «${c.branch}»، وصلاحية الكتابة متوفرة.` + (c.isPrivate ? ' ⚠ المستودع خاص (Private): GitHub Pages المجاني لا يعرض موقعاً من مستودع خاص، فاجعله Public من Settings.' : ''), c.isPrivate ? 'info' : 'ok');
   } catch (e) { log('#ghLog', '✘ ' + e.message, 'err'); }
-  finally { $('#publish').disabled = false; }
+  finally { btn.disabled = false; }
+}
+
+async function publish() {
+  const btn = $('#publish'); btn.disabled = true; btn.textContent = 'جارٍ النشر…';
+  try {
+    if (!built) {
+      log('#ghLog', 'ℹ لم يُولَّد الملف بعد — جارٍ التوليد أولاً…', 'info');
+      await build();
+      if (!built) throw new Error('لم يتم توليد الملف (لا يوجد تلاميذ مربوطون برقم مسار، أو أُلغي التوليد).');
+    }
+    const { owner, repo, branch, headers } = await ghCheck();
+    const api = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/notes.json`;
+    const content = b64e(new TextEncoder().encode(JSON.stringify(built)));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let sha;
+      const g = await fetch(api + '?ref=' + encodeURIComponent(branch) + '&t=' + Date.now(), { headers, cache: 'no-store' });
+      if (g.ok) sha = (await g.json()).sha;
+      else if (g.status !== 404) throw new Error('تعذّرت قراءة notes.json الحالي (' + g.status + ').');
+      const p = await fetch(api, { method: 'PUT', headers, body: JSON.stringify({ message: 'تحديث النقط ' + built.updated, content, branch, ...(sha ? { sha } : {}) }) });
+      if (p.ok) {
+        log('#ghLog', `✔ تم النشر بنجاح. ستظهر النقط على الموقع خلال دقيقة إلى دقيقتين: https://${owner.toLowerCase()}.github.io/${repo}/`, 'ok');
+        return;
+      }
+      if ((p.status === 409 || p.status === 422) && attempt === 0) continue;   // file changed meanwhile: retry with fresh sha
+      const e = await p.json().catch(() => ({}));
+      if (p.status === 403) throw new Error('GitHub رفض الكتابة: الرمز لا يملك صلاحية Contents ← Read and write على هذا المستودع.');
+      if (p.status === 404) throw new Error('GitHub رفض الكتابة (404): غالباً الرمز لا يملك صلاحية الكتابة، أو لم يُختر المستودع في Repository access.');
+      throw new Error((e.message || 'خطأ غير معروف') + ' (' + p.status + ')');
+    }
+  } catch (e) {
+    log('#ghLog', '✘ ' + e.message, 'err');
+  } finally { btn.disabled = false; btn.textContent = 'نشر على GitHub'; }
 }
 
 /* ---------- init ---------- */
 load(); settingsToForm(); bindSettings(); refresh();
 try {
   const gh = JSON.parse(localStorage.getItem(LS + '_gh')) || JSON.parse(localStorage.getItem('cc_notes_admin_v1_gh'));
-  if (gh) { $('#ghOwner').value = gh.owner || ''; $('#ghRepo').value = gh.repo || ''; $('#ghBranch').value = gh.branch || 'main'; if (gh.token) { $('#ghToken').value = gh.token; $('#rememberToken').checked = true; } }
+  if (gh) { $('#ghOwner').value = gh.owner || ''; $('#ghRepo').value = gh.repo || ''; $('#ghBranch').value = gh.branch && gh.branch !== 'main' ? gh.branch : ''; if (gh.token) { $('#ghToken').value = gh.token; $('#rememberToken').checked = true; } }
 } catch (e) {}
 
 function dropZone(zone, input, handler) {
@@ -636,6 +691,7 @@ $('#clearAll').onclick = () => { if (confirm('مسح كل النقط وأرقا�
 $('#build').onclick = build;
 $('#download').onclick = download;
 $('#publish').onclick = publish;
+$('#ghTest').onclick = ghTest;
 </script>
 </body>
 </html>
