@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>لوحة الأستاذ – نقط المراقبة المستمرة</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{--main:#0f5c4a;--main2:#14806a;--gold:#c99a2e;--bg:#f3f6f5;--ink:#1d2b28;--muted:#6b7c78;--bad:#c0392b;--ok:#1f8a4c}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Cairo',Tahoma,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:linear-gradient(135deg,var(--main),var(--main2));color:#fff;padding:16px 20px}
+  header h1{margin:0;font-size:22px}
+  header p{margin:4px 0 0;opacity:.9;font-size:14px}
+  main{max-width:1050px;margin:20px auto;padding:0 14px}
+  .card{background:#fff;border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.07);padding:18px 20px;margin-bottom:16px}
+  h2{margin:0 0 12px;font-size:18px;color:var(--main)}
+  h2 .n{display:inline-block;background:var(--gold);color:#fff;border-radius:50%;width:28px;height:28px;text-align:center;line-height:28px;margin-left:6px;font-size:15px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  label{font-weight:600;font-size:14px;display:block;margin-bottom:4px}
+  input,textarea,select{font:inherit;width:100%;padding:8px 10px;border:1.5px solid #d5e0dd;border-radius:9px}
+  textarea{min-height:64px}
+  button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 18px;cursor:pointer;background:var(--main);color:#fff}
+  button:hover{background:var(--main2)}
+  button.ghost{background:#e8efed;color:var(--main)}
+  button.danger{background:#fbe9e7;color:var(--bad)}
+  button:disabled{opacity:.5;cursor:default}
+  .drop{border:2.5px dashed #b9cfc9;border-radius:14px;padding:26px;text-align:center;cursor:pointer;background:#fafdfc}
+  .drop.over{background:#e6f3ef;border-color:var(--main2)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{border:1px solid #e1e8e6;padding:6px;text-align:center}
+  th{background:#f2f7f5}
+  .muted{color:var(--muted);font-size:13px}
+  .stat{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+  .stat span{background:#e6f3ef;color:var(--main);border-radius:20px;padding:4px 12px;font-weight:700;font-size:14px}
+  .log{font-size:13.5px;margin-top:10px}
+  .log div{padding:6px 10px;border-radius:8px;margin-bottom:5px}
+  .ok{background:#e8f6ee;color:var(--ok)} .err{background:#fdecea;color:var(--bad)} .info{background:#fff7e0;color:#7a5a00}
+  .bar{height:10px;background:#e6eeec;border-radius:6px;overflow:hidden;margin-top:10px}
+  .bar i{display:block;height:100%;width:0;background:var(--main2);transition:width .2s}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .scroll{max-height:380px;overflow:auto;margin-top:10px}
+  details summary{cursor:pointer;font-weight:700;color:var(--main)}
+  .switch{display:flex;align-items:center;gap:8px}
+  .switch input{width:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>لوحة الأستاذ – نشر نقط المراقبة المستمرة</h1>
+  <p>تُعالَج الملفات داخل متصفحك فقط، ولا تُرسَل إلى أي جهة. الملف المنشور مشفّر: لا تُقرأ نقط أي تلميذ إلا برقم مساره.</p>
+</header>
+<main>
+
+<section class="card">
+  <h2><span class="n">1</span>معلومات الموقع</h2>
+  <div class="grid">
+    <div><label>اسم المؤسسة</label><input id="school"></div>
+    <div><label>الموسم الدراسي</label><input id="year"></div>
+    <div><label>الفترة / المرحلة</label><input id="period" placeholder="مثال: المرحلة الثانية"></div>
+    <div><label>النقطة القصوى</label><select id="max"><option value="10">10</option><option value="20">20</option></select></div>
+  </div>
+  <div class="grid" style="margin-top:10px">
+    <div><label>سطور الترويسة (سطر لكل جهة)</label><textarea id="offLines"></textarea></div>
+    <div><label>رسالة تظهر للتلاميذ (اختياري)</label><textarea id="message"></textarea></div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label class="switch"><input type="checkbox" id="open" checked> الموقع مفتوح للاطلاع على النقط</label>
+    <input id="closedMessage" style="flex:1;min-width:240px" placeholder="رسالة عند إغلاق الموقع">
+  </div>
+</section>
+
+<section class="card">
+  <h2><span class="n">2</span>ملفات النقط من مسار</h2>
+  <div class="drop" id="drop">
+    <b>اسحب ملفات «ملف الكفايات» وملفات export_notesCC هنا أو انقر للاختيار</b><br>
+    <span class="muted">يمكن اختيار عدة ملفات (عدة أقسام أو مواد أو مراحل) دفعة واحدة — ملفات export_notesCC تُضيف نقط المادة وتربط أرقام مسار معاً</span>
+    <input type="file" id="file" multiple accept=".xlsx,.xls" hidden>
+  </div>
+  <div class="log" id="log"></div>
+  <div id="sheets"></div>
+</section>
+
+<section class="card">
+  <h2><span class="n">3</span>ربط التلاميذ بأرقام مسار</h2>
+  <p class="muted" style="margin-top:0">ملفات الكفايات لا تتضمن رقم مسار التلميذ، والتلميذ يدخل إلى الموقع برقم مساره. لذلك يجب ربط كل تلميذ برقمه مرة واحدة فقط، ويبقى الربط محفوظاً لكل المواد والمراحل اللاحقة. أسهل طريقة: ارفع ملفات export_notesCC للأقسام (أو أي لائحة من مسار فيها رقم مسار)، ويتم الربط تلقائياً بالرقم الداخلي لمسار، ثم بالاسم إن لزم. لا تؤخذ من هذه الملفات أي نقطة. ويمكنك أيضاً كتابة الرقم يدوياً في الجدول.</p>
+  <div class="drop" id="dropMap" style="padding:16px">
+    <b>اسحب ملفات export_notesCC (أو لائحة التلاميذ) هنا أو انقر للاختيار</b>
+    <input type="file" id="fileMap" multiple accept=".xlsx,.xls" hidden>
+  </div>
+  <div class="log" id="mapLog"></div>
+</section>
+
+<section class="card">
+  <h2><span class="n">4</span>المعاينة</h2>
+  <div class="stat" id="stats"><span>لا توجد بيانات بعد</span></div>
+  <div class="row">
+    <input id="filter" placeholder="بحث بالاسم أو رقم مسار…" style="max-width:260px">
+    <select id="classFilter" style="max-width:180px"></select>
+    <label class="switch"><input type="checkbox" id="onlyMissing"> غير المربوطين فقط</label>
+    <button class="ghost" id="exportMap">تصدير لائحة الربط</button>
+    <button class="danger" id="clearAll">مسح كل البيانات</button>
+  </div>
+  <div class="scroll" id="preview"></div>
+</section>
+
+<section class="card">
+  <h2><span class="n">5</span>توليد ملف notes.json ونشره</h2>
+  <div class="row">
+    <button id="build">توليد الملف المشفّر</button>
+    <button class="ghost" id="download" disabled>تحميل notes.json</button>
+    <span class="muted" id="buildInfo"></span>
+  </div>
+  <div class="bar"><i id="prog"></i></div>
+
+  <details style="margin-top:16px">
+    <summary>النشر المباشر على GitHub (اختياري — بدون رفع يدوي)</summary>
+    <p class="muted">أنشئ «Fine-grained personal access token» من إعدادات GitHub، واجعله خاصاً بمستودع الموقع فقط، مع صلاحية <b>Contents: Read and write</b>. لا تشارك هذا الرمز مع أحد.</p>
+    <div class="grid">
+      <div><label>صاحب المستودع</label><input id="ghOwner" value="selfrespect2021"></div>
+      <div><label>اسم المستودع</label><input id="ghRepo" value="notes"></div>
+      <div><label>الفرع</label><input id="ghBranch" value="main"></div>
+      <div><label>الرمز (Token)</label><input id="ghToken" type="password" autocomplete="off"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="switch"><input type="checkbox" id="rememberToken"> تذكّر الرمز على هذا الجهاز</label>
+      <button id="publish" disabled>نشر على GitHub</button>
+    </div>
+    <div class="log" id="ghLog"></div>
+  </details>
+</section>
+
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const LS = 'cc_notes_admin_v2';
+
+/* ---------- state ----------
+   students: key -> { n: name, c: class, m: massar code ('' if unknown), s: { subjectKey: [[label, value, group, desc], ...] } }
+   key = 'I:<internal Massar id>' for competence files, 'M:<massar>' for NotesCC files            */
+let state = {
+  settings: {
+    school: 'مدرسة طه حسين',
+    year: '2026-2027',
+    period: '',
+    max: '10',
+    offLines: 'المملكة المغربية\nوزارة التربية الوطنية والتعليم الأولي والتكوين المهني والتأهيل\nالأكاديمية الجهوية للتربية والتكوين لجهة مراكش آسفي\nالمديرية الإقليمية باليوسفية',
+    message: '',
+    open: true,
+    closedMessage: 'الاطلاع على النقط غير متاح حالياً.'
+  },
+  students: {}
+};
+let built = null;
+
+function save() { try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) { alert('تعذّر الحفظ على هذا الجهاز (المساحة ممتلئة؟)'); } }
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS));
+    if (s && s.students) { state = { settings: { ...state.settings, ...s.settings }, students: s.students, linkList: s.linkList || [] }; return; }
+    const old = JSON.parse(localStorage.getItem('cc_notes_admin_v1'));   // migrate first version
+    if (old && old.students) {
+      state.settings = { ...state.settings, ...old.settings };
+      for (const [code, st] of Object.entries(old.students)) state.students['M:' + code] = { n: st.n, c: st.c, m: code, s: st.s };
+    }
+  } catch (e) {}
+}
+
+const SETTINGS = ['school', 'year', 'period', 'max', 'offLines', 'message', 'closedMessage'];
+function settingsToForm() { SETTINGS.forEach(k => $('#' + k).value = state.settings[k] ?? ''); $('#open').checked = state.settings.open !== false; }
+function bindSettings() {
+  SETTINGS.forEach(k => $('#' + k).addEventListener('input', e => { state.settings[k] = e.target.value; save(); invalidate(); }));
+  $('#open').addEventListener('change', e => { state.settings.open = e.target.checked; save(); invalidate(); });
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function log(el, text, cls) { const d = document.createElement('div'); d.className = cls; d.textContent = text; $(el).prepend(d); }
+
+/* ---------- helpers ---------- */
+const CODE_RE = /^[A-Za-z]\d{6,12}$/;
+const norm = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+const normId = s => String(s || '').replace(/\s+/g, '').toUpperCase();
+const fmt = n => (Math.round(n * 100) / 100).toString();
+
+function asGrade(v) {
+  if (v === '' || v == null) return { kind: 'empty' };
+  if (typeof v === 'number') return v >= 0 && v <= 20 ? { kind: 'num', v } : { kind: 'other' };
+  const s = String(v).trim();
+  if (!s) return { kind: 'empty' };
+  if (/^\d{1,2}([.,]\d{1,2})?$/.test(s)) { const n = parseFloat(s.replace(',', '.')); return n <= 20 ? { kind: 'num', v: n } : { kind: 'other' }; }
+  if (/^(غ|غائب|غائبة|abs|absent|معفى|م)$/i.test(s)) return { kind: 'abs', v: s };
+  return { kind: 'other' };
+}
+const gradeStr = v => { const g = asGrade(v); return g.kind === 'num' ? fmt(g.v) : g.kind === 'abs' ? g.v : ''; };
+
+// Arabic name key: no diacritics, unified letters, token order ignored
+function nameKey(s) {
+  return String(s || '')
+    .replace(/[ً-ٰٟـ]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .replace(/عبد\s+ال/g, 'عبدال').replace(/[^ء-يa-zA-Z\s]/g, ' ')
+    .toLowerCase().split(/\s+/).filter(Boolean).sort().join(' ');
+}
+const classKey = s => String(s || '').replace(/\s+/g, '').toUpperCase();
+
+function findMeta(rows, upto, patterns) {
+  for (let r = 0; r < Math.min(upto, rows.length); r++) {
+    const row = rows[r] || [];
+    for (let c = 0; c < row.length; c++) {
+      const t = norm(row[c]);
+      if (!t) continue;
+      for (const p of patterns) {
+        if (p.test(t)) {
+          const after = t.split(/[:：]/).slice(1).join(':').trim();
+          if (after) return after;
+          for (let k = c + 1; k < row.length; k++) { const n = norm(row[k]); if (n && !/[:：]$/.test(n)) return n; }
+        }
+      }
+    }
+  }
+  return '';
+}
+
+/* ---------- parser 1: LivretsDeCompetences (students in columns) ---------- */
+function parseLivret(rows, fileName) {
+  let hr = -1, gCol = -1;
+  for (let r = 0; r < Math.min(rows.length, 40) && hr < 0; r++)
+    for (let c = 0; c < (rows[r] || []).length; c++)
+      if (norm(rows[r][c]) === 'المجموعات' && norm(rows[r][c + 1]) === 'الرمز') { hr = r; gCol = c; break; }
+  if (hr < 0) return null;
+  const codeCol = gCol + 1, descCol = gCol + 2, first = gCol + 3;
+  const names = rows[hr], ids = rows[hr - 1] || [];
+  const cols = [];
+  for (let c = first; c < names.length; c++) if (norm(names[c])) cols.push(c);
+  if (!cols.length) return null;
+
+  const comps = []; let group = '';
+  for (let r = hr + 1; r < rows.length; r++) {
+    const row = rows[r] || [];
+    const code = norm(row[codeCol]), desc = norm(row[descCol]);
+    if (norm(row[gCol])) group = norm(row[gCol]);
+    if (!code && !desc) continue;
+    const hasAny = cols.some(c => gradeStr(row[c]) !== '');
+    if (hasAny) comps.push({ r, code, desc, group });
+  }
+  const meta = rows.slice(0, hr);
+  return {
+    type: 'livret', fileName,
+    subject: findMeta(meta, hr, [/^المادة/]),
+    cls: findMeta(meta, hr, [/^القسم/]),
+    period: findMeta(meta, hr, [/^المرحلة/, /^الدورة/]),
+    labels: comps.map(k => k.code),
+    comps,
+    students: cols.map(c => ({
+      key: 'I:' + (norm(ids[c]) || ('X' + nameKey(names[c]))),
+      name: norm(names[c]),
+      grades: comps.map(k => gradeStr(rows[k.r][c]))
+    }))
+  };
+}
+
+
+/* ---------- parser 2: Massar export_notesCC (ID + Massar code + النقطة/التغيب pairs) ---------- */
+function parseMassarCC(rows, fileName) {
+  const cl = v => norm(v).replace(/\s+/g, ' ');
+  let hr = -1, idCol = -1, codeCol = -1, nameCol = -1;
+  for (let r = 0; r < Math.min(rows.length, 40) && hr < 0; r++) {
+    const row = rows[r] || [];
+    const ci = row.findIndex(v => /^رقم\s*التلميذ$/.test(cl(v)));
+    if (ci >= 0) { hr = r; codeCol = ci; idCol = row.findIndex(v => cl(v) === 'ID'); nameCol = row.findIndex(v => /^[إا]سم\s*التلميذ$/.test(cl(v))); }
+  }
+  if (hr < 0) return null;
+  const sub = rows[hr + 1] || [], head = rows[hr];
+  const subject = findMeta(rows.slice(0, hr), hr, [/^المادة/]).trim();
+  const exam = findMeta(rows.slice(0, hr), hr, [/^نقط\s*:/]);
+  const dawra = findMeta(rows.slice(0, hr), hr, [/^الدورة\s*:/]);
+  const cols = [];
+  for (let c = 0; c < sub.length; c++) if (cl(sub[c]) === 'النقطة') {
+    let label = cl(head[c]); if (!label || label === subject) label = 'النقطة';
+    cols.push({ c, abs: cl(sub[c + 1]) === 'التغيب' ? c + 1 : -1, label });
+  }
+  const students = [];
+  for (let r = hr + 2; r < rows.length; r++) {
+    const row = rows[r] || [];
+    const code = normId(row[codeCol]);
+    if (!CODE_RE.test(code)) continue;
+    const id = idCol >= 0 ? String(row[idCol]).trim() : '';
+    students.push({
+      key: /^\d{5,}$/.test(id) ? 'I:' + id : 'M:' + code, massar: code, id,
+      name: nameCol >= 0 ? norm(row[nameCol]) : '',
+      grades: cols.map(k => { const g = gradeStr(row[k.c]); if (g) return g; const a = k.abs >= 0 ? cl(row[k.abs]) : ''; return a ? 'غائب' + (a.includes('مبرر') && !a.includes('غير') ? ' (مبرر)' : '') : ''; })
+    });
+  }
+  // keep only columns where at least one student has something
+  const keep = cols.map((_, j) => students.some(s => s.grades[j] !== ''));
+  return {
+    type: 'cc', fileName, subject,
+    cls: findMeta(rows.slice(0, hr), hr, [/^القسم/]),
+    period: [exam, dawra].filter(Boolean).join(' – '),
+    labels: cols.filter((_, j) => keep[j]).map(k => k.label),
+    students: students.map(s => ({ ...s, grades: s.grades.filter((_, j) => keep[j]) }))
+  };
+}
+
+/* ---------- parser 3 (generic): export_notesCC (students in rows, Massar code present) ---------- */
+function parseNotesCC(rows, sheetName, fileName) {
+  let codeCol = -1, r0 = -1;
+  outer: for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++)
+    if (CODE_RE.test(String(rows[r][c]).trim())) { codeCol = c; r0 = r; break outer; }
+  if (codeCol < 0) return null;
+  const dataRows = [];
+  for (let r = r0; r < rows.length; r++) if (CODE_RE.test(String(rows[r][codeCol] ?? '').trim())) dataRows.push(r);
+  const width = Math.max(...rows.slice(Math.max(0, r0 - 4)).map(r => r.length));
+  const header = [];
+  for (let c = 0; c < width; c++) {
+    const parts = [];
+    for (let r = r0 - 1; r >= Math.max(0, r0 - 4); r--) {
+      const t = norm(rows[r][c]);
+      if (t && !CODE_RE.test(t)) { parts.unshift(t); if (parts.length >= 2) break; } else if (parts.length) break;
+    }
+    header[c] = parts.join(' – ');
+  }
+  const gradeCols = [], textCols = [];
+  for (let c = 0; c < width; c++) {
+    if (c === codeCol) continue;
+    const h = header[c] || '';
+    if (/(تاريخ|الازدياد|الإزدياد|naissance|الجنس|sexe|ر\.?\s?ت$|^رت$|الرقم الترتيبي|^n°|^#)/i.test(h)) continue;
+    let num = 0, abs = 0, other = 0, ints = [];
+    for (const r of dataRows) { const g = asGrade(rows[r][c]); if (g.kind === 'num') { num++; ints.push(g.v); } else if (g.kind === 'abs') abs++; else if (g.kind === 'other') other++; }
+    const sequential = ints.length > 3 && ints.every((v, i) => v === i + 1);
+    if ((num + abs) > 0 && other === 0 && !sequential) gradeCols.push(c);
+    else if (other > 0) {
+      const textLike = dataRows.filter(r => { const v = rows[r][c]; return typeof v === 'string' && /[؀-ۿA-Za-z]/.test(v) && !/\d/.test(v); }).length;
+      if (textLike >= dataRows.length * 0.6) textCols.push(c);
+    }
+  }
+  let nameCols = textCols.filter(c => /(اسم|نسب|nom|prénom|prenom|التلميذ)/i.test(header[c] || ''));
+  if (!nameCols.length) nameCols = textCols.slice(0, 2);
+  let cls = findMeta(rows, r0, [/^القسم/, /^الفصل/, /^classe/i]);
+  if (!cls) { const m = fileName.match(/\d+\s*[A-Z]{2,5}\s*-?\s*\d+/i); cls = m ? m[0].replace(/\s+/g, '') : ''; }
+  return {
+    type: 'notescc', fileName,
+    subject: findMeta(rows, r0, [/^المادة/, /^مادة/, /^matière/i]) || (/^(sheet|feuil|notescc)/i.test(sheetName) ? '' : sheetName),
+    cls, period: findMeta(rows, r0, [/^المرحلة/, /^الدورة/]),
+    labels: gradeCols.map((c, i) => header[c] || ('النقطة ' + (i + 1))),
+    students: dataRows.map(r => {
+      const code = normId(rows[r][codeCol]);
+      return { key: 'M:' + code, massar: code, name: nameCols.map(c => norm(rows[r][c])).filter(Boolean).join(' '), grades: gradeCols.map(c => gradeStr(rows[r][c])) };
+    })
+  };
+}
+
+/* ---------- file intake ---------- */
+let pending = [];
+async function readRows(file) {
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  return wb.SheetNames.map(sn => ({ sn, rows: XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: true, blankrows: true }) }));
+}
+
+async function handleFiles(files) {
+  const linkFiles = [];
+  for (const f of files) {
+    const base = f.name.replace(/\.[^.]+$/, '');
+    try {
+      let found = 0;
+      for (const { sn, rows } of await readRows(f)) {
+        const p = parseLivret(rows, base) || parseMassarCC(rows, base);
+        if (p && p.students.length) {
+          pending.push(p); found++;
+          if (p.type === 'cc') {
+            addLinks(p.students.map(x => ({ code: x.massar, id: x.id, key: nameKey(x.name), cls: classKey(p.cls), name: x.name })));
+            if (!p.labels.length) log('#log', `ℹ ${f.name}: لا توجد نقط مُدخلة بعد في «${p.subject}» — أُخذت منه أرقام مسار فقط`, 'info');
+          }
+          if (p.type === 'livret' && !p.comps.length) log('#log', `⚠ ${f.name}: لا توجد أي نقطة مُدخلة في هذا الملف بعد`, 'info');
+        }
+      }
+      if (found) log('#log', `✔ ${f.name}: تمت قراءة الملف`, 'ok');
+      else { log('#log', `ℹ ${f.name}: ليس ملف كفايات — يُستعمل لأخذ أرقام مسار فقط (الخطوة 3)`, 'info'); linkFiles.push(f); }
+    } catch (e) { log('#log', `✘ ${f.name}: تعذّرت قراءة الملف`, 'err'); }
+  }
+  renderPending();
+  if (linkFiles.length) await handleMapFiles(linkFiles);
+}
+
+function renderPending() {
+  if (!pending.length) { $('#sheets').innerHTML = ''; return; }
+  let h = '<p class="muted" style="margin-top:12px">راجع المادة والقسم والمرحلة لكل ملف ثم اضغط «إضافة». تُعرض للتلميذ فقط الكفايات التي فيها نقط. إذا أعدت رفع نفس المادة ونفس المرحلة تُعوَّض النقط القديمة.</p>';
+  pending.forEach((p, i) => {
+    const sample = p.students.slice(0, 5);
+    h += `<div class="card" style="background:#fafdfc;box-shadow:none;border:1px solid #e1e8e6">
+      <div class="grid">
+        <div><label>المادة</label><input data-i="${i}" data-k="subject" value="${esc(p.subject)}" placeholder="اكتب اسم المادة"></div>
+        <div><label>القسم</label><input data-i="${i}" data-k="cls" value="${esc(p.cls)}"></div>
+        <div><label>المرحلة</label><input data-i="${i}" data-k="period" value="${esc(p.period)}"></div>
+        <div class="muted" style="align-self:end">${esc(p.fileName)} — ${p.students.length} تلميذ، ${p.labels.length} ${p.type === 'livret' ? 'كفاية مُدخلة' : 'عمود نقط مُدخل'}${!p.labels.length ? ' <b style="color:#c0392b">(لا نقط بعد)</b>' : ''}</div>
+      </div>
+      <div class="scroll" style="max-height:190px"><table><tr><th>التلميذ</th>${p.labels.map(l => `<th>${esc(l)}</th>`).join('')}</tr>
+      ${sample.map(s => `<tr><td>${esc(s.name)}</td>${s.grades.map(g => `<td>${esc(g || '—')}</td>`).join('')}</tr>`).join('')}
+      ${p.students.length > sample.length ? `<tr><td colspan="${1 + p.labels.length}" class="muted">… و${p.students.length - sample.length} آخرون</td></tr>` : ''}
+      </table></div>
+      <div class="row" style="margin-top:8px"><button data-add="${i}">إضافة</button><button class="ghost" data-skip="${i}">تجاهل</button></div>
+    </div>`;
+  });
+  if (pending.length > 1) h += '<button id="addAll">إضافة الكل</button>';
+  $('#sheets').innerHTML = h;
+  $('#sheets').querySelectorAll('input[data-k]').forEach(inp => inp.addEventListener('input', e => { pending[+e.target.dataset.i][e.target.dataset.k] = e.target.value.trim(); }));
+  $('#sheets').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { if (commit(+b.dataset.add)) { pending.splice(+b.dataset.add, 1); renderPending(); linkReport(applyLinks()); } });
+  $('#sheets').querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { pending.splice(+b.dataset.skip, 1); renderPending(); });
+  const all = $('#addAll'); if (all) all.onclick = () => {
+    if (pending.some(p => !p.subject)) { alert('المرجو كتابة اسم المادة لكل ملف.'); return; }
+    pending.forEach((_, i) => commit(i)); pending = []; renderPending(); linkReport(applyLinks());
+  };
+}
+
+function commit(i) {
+  const p = pending[i];
+  if (!p.subject) { alert('المرجو كتابة اسم المادة.'); return false; }
+  const subjKey = p.subject + (p.period ? ' – ' + p.period : '');
+  for (const s of p.students) {
+    const st = state.students[s.key] || (state.students[s.key] = { n: s.name, c: p.cls, m: s.massar || '', s: {} });
+    if (s.name) st.n = s.name;
+    if (p.cls) st.c = p.cls;
+    if (s.massar) st.m = s.massar;
+    if (p.type === 'livret') st.s[subjKey] = p.comps.map((k, j) => [k.code, s.grades[j], k.group, k.desc]);
+    else if (p.labels.length) st.s[subjKey] = p.labels.map((l, j) => [l, s.grades[j]]);
+    else delete st.s[subjKey];
+  }
+  log('#log', p.labels.length ? `أُضيفت نقط «${subjKey}» – ${p.cls || 'بدون قسم'} (${p.students.length} تلميذ)` : `«${subjKey}» – ${p.cls}: لا نقط بعد، أُخذت أرقام مسار فقط`, 'info');
+  save(); invalidate();
+  return true;
+}
+
+/* ---------- Massar code linking ---------- */
+async function handleMapFiles(files) {
+  const list = [];
+  for (const f of files) {
+    try {
+      for (const { rows } of await readRows(f)) {
+        const cls = findMeta(rows, 15, [/^القسم/, /^الفصل/, /^classe/i]);
+        for (const row of rows) {
+          const ci = row.findIndex(v => CODE_RE.test(String(v).trim()));
+          if (ci < 0) continue;
+          const name = row.filter((v, k) => k !== ci && typeof v === 'string' && /[؀-ۿ]/.test(v) && !/\d/.test(v) && !/^(ذكر|أنثى|انثى)$/.test(v.trim())).map(norm).join(' ');
+          const idCell = row.find((v, k) => k !== ci && /^\d{6,10}$/.test(String(v).trim()));
+          if (name || idCell != null) list.push({ code: normId(row[ci]), id: idCell != null ? String(idCell).trim() : '', key: nameKey(name), cls: classKey(cls), name });
+        }
+      }
+    } catch (e) { log('#mapLog', `✘ ${f.name}: تعذّرت قراءة الملف`, 'err'); }
+  }
+  if (!list.length) { log('#mapLog', '✘ لم يُعثر على أرقام مسار في الملفات المرفوعة', 'err'); return; }
+  addLinks(list);
+  if (!Object.keys(state.students).length && !pending.length) { log('#mapLog', `✔ حُفظ ${list.length} رقم مسار. سيتم الربط تلقائياً عند إضافة ملفات الكفايات.`, 'ok'); return; }
+  const r = applyLinks();
+  if (!Object.keys(state.students).length) { log('#mapLog', `✔ حُفظ ${list.length} رقم مسار. سيتم الربط تلقائياً عند الضغط على «إضافة».`, 'ok'); return; }
+  log('#mapLog', `✔ قُرئ ${list.length} رقم مسار. رُبط ${r.linked} تلميذاً.` + (r.ambiguous ? ` ${r.ambiguous} اسم متكرر يحتاج ربطاً يدوياً.` : '') + (r.left ? ` بقي ${r.left} بدون رقم: أكمله يدوياً في جدول المعاينة.` : (Object.keys(state.students).length ? ' كل التلاميذ مربوطون ✔' : '')), r.left ? 'info' : 'ok');
+}
+
+function addLinks(list) {   // kept on this device so files added later are linked too
+  const seen = new Set((state.linkList || []).map(x => x.code + '|' + x.id));
+  state.linkList = (state.linkList || []).concat(list.filter(x => !seen.has(x.code + '|' + x.id)));
+  save();
+}
+
+function linkReport(r) {
+  if (!(state.linkList || []).length) return;
+  log('#mapLog', r.left ? `رُبط ${r.linked} تلميذاً برقم مسار، وبقي ${r.left} بدون رقم: أكمله يدوياً في جدول المعاينة.` : `✔ كل التلاميذ مربوطون برقم مسار (${r.linked} تم ربطهم الآن).`, r.left ? 'info' : 'ok');
+}
+
+function applyLinks() {
+  const list = state.linkList || [];
+  let linked = 0, ambiguous = 0;
+  const idMap = {}; list.forEach(x => { if (x.id) idMap[x.id] = x.code; });
+  for (const [key, st] of Object.entries(state.students)) {          // exact link by Massar internal ID
+    const code = key.startsWith('I:') && idMap[key.slice(2)];
+    if (code && st.m !== code) { st.m = code; linked++; }
+  }
+  for (const st of Object.values(state.students).filter(s => !s.m)) {  // fallback: link by name
+    const k = nameKey(st.n);
+    let cands = list.filter(x => x.key === k);
+    if (cands.length > 1 && st.c) { const sameCls = cands.filter(x => x.cls === classKey(st.c)); if (sameCls.length) cands = sameCls; }
+    const codes = [...new Set(cands.map(x => x.code))];
+    if (codes.length === 1) { st.m = codes[0]; linked++; } else if (codes.length > 1) ambiguous++;
+  }
+  save(); invalidate(); refresh();
+  return { linked, ambiguous, left: Object.values(state.students).filter(s => !s.m).length };
+}
+
+function exportMap() {
+  const rows = Object.values(state.students).sort((a, b) => (a.c || '').localeCompare(b.c || '') || a.n.localeCompare(b.n, 'ar'))
+    .map(s => ({ 'القسم': s.c, 'الاسم': s.n, 'رقم مسار': s.m }));
+  const ws = XLSX.utils.json_to_sheet(rows); ws['!cols'] = [{ wch: 10 }, { wch: 30 }, { wch: 14 }];
+  const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws, 'الربط');
+  XLSX.writeFile(wb, 'لائحة الربط بأرقام مسار.xlsx');
+}
+
+/* ---------- preview ---------- */
+function refresh(statsOnly) {
+  const all = Object.entries(state.students);
+  const classes = [...new Set(all.map(([, s]) => s.c || '—'))].sort();
+  const subjects = new Set(); all.forEach(([, s]) => Object.keys(s.s).forEach(k => subjects.add(k)));
+  const missing = all.filter(([, s]) => !s.m).length;
+  const codes = {}; all.forEach(([k, s]) => { if (s.m) (codes[s.m] = codes[s.m] || []).push(k); });
+  const dup = new Set(Object.entries(codes).filter(([, ks]) => ks.length > 1 && new Set(ks.map(k => nameKey(state.students[k].n))).size > 1).map(([c]) => c));
+  $('#stats').innerHTML = all.length
+    ? `<span>${all.length} تلميذ</span><span>${classes.length} قسم: ${esc(classes.join('، '))}</span><span>${subjects.size} مادة: ${esc([...subjects].join('، '))}</span>` +
+      `<span style="${missing ? 'background:#fdecea;color:#c0392b' : ''}">${missing ? missing + ' بدون رقم مسار' : 'كل التلاميذ مربوطون برقم مسار ✔'}</span>` +
+      (dup.size ? `<span style="background:#fdecea;color:#c0392b">${dup.size} رقم مسار مكرر لتلاميذ مختلفين</span>` : '')
+    : '<span>لا توجد بيانات بعد</span>';
+  if (statsOnly) return;
+  const cf = $('#classFilter'), cur = cf.value;
+  cf.innerHTML = '<option value="">كل الأقسام</option>' + classes.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  const q = $('#filter').value.trim().toLowerCase(), only = $('#onlyMissing').checked;
+  const rows = all.filter(([, s]) => (!cf.value || (s.c || '—') === cf.value) && (!only || !s.m) &&
+      (!q || (s.m || '').toLowerCase().includes(q) || (s.n || '').toLowerCase().includes(q)))
+    .sort((a, b) => (a[1].c || '').localeCompare(b[1].c || '') || 0);
+  if (!rows.length) { $('#preview').innerHTML = ''; return; }
+  $('#preview').innerHTML = `<table><tr><th>القسم</th><th>الاسم</th><th style="width:150px">رقم مسار</th><th>النقط</th><th></th></tr>${rows.map(([key, s]) =>
+    `<tr><td>${esc(s.c)}</td><td>${esc(s.n)}</td>
+     <td><input data-code="${esc(key)}" value="${esc(s.m)}" dir="ltr" style="text-align:center;${!s.m ? 'border-color:#e6a49c;background:#fff6f5' : dup.has(s.m) ? 'border-color:#c0392b' : ''}" placeholder="J000000000"></td>
+     <td style="text-align:right;font-size:12.5px">${Object.entries(s.s).map(([m, g]) => `<b>${esc(m)}:</b> ${g.map(x => esc(x[0]) + ' ' + esc(x[1] || '—')).join(' | ')}`).join('<br>')}</td>
+     <td><button class="danger" style="padding:4px 10px" data-del="${esc(key)}">حذف</button></td></tr>`).join('')}</table>`;
+  $('#preview').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('حذف هذا التلميذ؟')) { delete state.students[b.dataset.del]; save(); invalidate(); refresh(); } });
+  $('#preview').querySelectorAll('input[data-code]').forEach(inp => inp.addEventListener('change', e => {
+    const v = normId(e.target.value);
+    if (v && !CODE_RE.test(v)) { alert('رقم مسار غير صحيح: حرف متبوع بأرقام.'); e.target.value = state.students[e.target.dataset.code].m || ''; return; }
+    state.students[e.target.dataset.code].m = v; e.target.value = v;
+    e.target.style.cssText = 'text-align:center;' + (v ? '' : 'border-color:#e6a49c;background:#fff6f5');
+    save(); invalidate(); refresh(true);
+  }));
+}
+
+/* ---------- encryption ---------- */
+const ITER = 150000;
+function b64e(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+const hex = a => Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+async function derive(massar, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(normId(massar)), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, 512));
+  const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt']);
+  return { id: hex(bits.slice(32, 48)), key };
+}
+function invalidate() { built = null; $('#download').disabled = true; $('#publish').disabled = true; $('#buildInfo').textContent = ''; $('#prog').style.width = '0'; }
+
+async function build() {
+  // group records by Massar code (a student may come from several files)
+  const byCode = {};
+  let skipped = 0;
+  for (const s of Object.values(state.students)) {
+    if (!s.m) { skipped++; continue; }
+    const r = byCode[s.m] || (byCode[s.m] = { n: s.n, c: s.c, s: {} });
+    if (s.n) r.n = s.n; if (s.c) r.c = s.c;
+    Object.assign(r.s, s.s);
+  }
+  const entries = Object.entries(byCode);
+  if (!entries.length) { alert('لا يوجد أي تلميذ مربوط برقم مسار بعد.'); return; }
+  if (skipped && !confirm(`${skipped} تلميذ بدون رقم مسار ولن تظهر نقطهم في الموقع. المتابعة؟`)) return;
+  if (!window.crypto || !crypto.subtle) { alert('المتصفح لا يدعم التشفير. افتح الصفحة من رابط https أو من متصفح Chrome حديث.'); return; }
+  $('#build').disabled = true;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const data = {}; const t0 = performance.now();
+  for (let i = 0; i < entries.length; i++) {
+    const [code, s] = entries[i];
+    const { id, key } = await derive(code, salt, ITER);
+    const rec = { n: s.n, c: s.c, s: Object.entries(s.s).map(([m, g]) => ({ m, g })) };
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(rec))));
+    data[id] = b64e(iv) + ':' + b64e(ct);
+    $('#prog').style.width = ((i + 1) / entries.length * 100) + '%';
+    $('#buildInfo').textContent = `جارٍ التشفير… ${i + 1} / ${entries.length}`;
+  }
+  const sorted = {}; Object.keys(data).sort().forEach(k => sorted[k] = data[k]);
+  const st = state.settings, now = new Date();
+  built = {
+    v: 2, school: st.school, year: st.year, period: st.period, max: +st.max || 10,
+    offLines: st.offLines, message: st.message, open: st.open !== false, closedMessage: st.closedMessage,
+    updated: now.toLocaleDateString('ar-MA', { year: 'numeric', month: 'long', day: 'numeric' }) + ' – ' + now.toLocaleTimeString('ar-MA', { hour: '2-digit', minute: '2-digit' }),
+    salt: b64e(salt), iter: ITER, count: entries.length, data: sorted
+  };
+  $('#buildInfo').textContent = `✔ جاهز: ${entries.length} تلميذ (${((performance.now() - t0) / 1000).toFixed(1)} ث)` + (skipped ? ` — ${skipped} بدون رقم مسار لم يُدرجوا` : '');
+  $('#download').disabled = false; $('#publish').disabled = false; $('#build').disabled = false;
+}
+
+function download() {
+  const blob = new Blob([JSON.stringify(built)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'notes.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- GitHub publish ---------- */
+async function publish() {
+  const owner = $('#ghOwner').value.trim(), repo = $('#ghRepo').value.trim(), branch = $('#ghBranch').value.trim() || 'main', token = $('#ghToken').value.trim();
+  if (!owner || !repo || !token) { alert('أدخل صاحب المستودع واسمه والرمز.'); return; }
+  try { localStorage.setItem(LS + '_gh', JSON.stringify({ owner, repo, branch, token: $('#rememberToken').checked ? token : '' })); } catch (e) {}
+  const api = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/notes.json`;
+  const headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+  $('#publish').disabled = true;
+  try {
+    let sha;
+    const g = await fetch(api + '?ref=' + encodeURIComponent(branch), { headers, cache: 'no-store' });
+    if (g.ok) sha = (await g.json()).sha;
+    else if (g.status === 401) throw new Error('الرمز غير صحيح أو منتهي الصلاحية.');
+    else if (g.status !== 404) throw new Error('تعذّر الوصول إلى المستودع (' + g.status + ').');
+    const content = b64e(new TextEncoder().encode(JSON.stringify(built)));
+    const p = await fetch(api, { method: 'PUT', headers, body: JSON.stringify({ message: 'تحديث النقط ' + built.updated, content, branch, ...(sha ? { sha } : {}) }) });
+    if (!p.ok) { const e = await p.json().catch(() => ({})); throw new Error((e.message || '') + ' (' + p.status + ')'); }
+    log('#ghLog', `✔ تم النشر. ستظهر النقط على الموقع خلال دقيقة إلى دقيقتين: https://${owner.toLowerCase()}.github.io/${repo}/`, 'ok');
+  } catch (e) { log('#ghLog', '✘ ' + e.message, 'err'); }
+  finally { $('#publish').disabled = false; }
+}
+
+/* ---------- init ---------- */
+load(); settingsToForm(); bindSettings(); refresh();
+try {
+  const gh = JSON.parse(localStorage.getItem(LS + '_gh')) || JSON.parse(localStorage.getItem('cc_notes_admin_v1_gh'));
+  if (gh) { $('#ghOwner').value = gh.owner || ''; $('#ghRepo').value = gh.repo || ''; $('#ghBranch').value = gh.branch || 'main'; if (gh.token) { $('#ghToken').value = gh.token; $('#rememberToken').checked = true; } }
+} catch (e) {}
+
+function dropZone(zone, input, handler) {
+  zone.onclick = () => input.click();
+  input.onchange = e => { handler([...e.target.files]); e.target.value = ''; };
+  zone.ondragover = e => { e.preventDefault(); zone.classList.add('over'); };
+  zone.ondragleave = () => zone.classList.remove('over');
+  zone.ondrop = e => { e.preventDefault(); zone.classList.remove('over'); handler([...e.dataTransfer.files]); };
+}
+dropZone($('#drop'), $('#file'), handleFiles);
+dropZone($('#dropMap'), $('#fileMap'), handleMapFiles);
+$('#filter').oninput = refresh;
+$('#classFilter').onchange = refresh;
+$('#onlyMissing').onchange = refresh;
+$('#exportMap').onclick = exportMap;
+$('#clearAll').onclick = () => { if (confirm('مسح كل النقط وأرقام مسار المحفوظة على هذا الجهاز؟')) { state.students = {}; state.linkList = []; save(); invalidate(); refresh(); } };
+$('#build').onclick = build;
+$('#download').onclick = download;
+$('#publish').onclick = publish;
+</script>
+</body>
+</html>
