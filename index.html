@@ -37,6 +37,14 @@
   th{background:#f2f7f5;font-weight:700}
   td.g{font-weight:800;font-size:18px}
   td.lbl{text-align:right;line-height:1.7}
+  .subject h3{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  .avg{font-size:14px;font-weight:600;color:var(--ink);background:#fbf6e9;border:1px solid #ecd9a6;border-radius:20px;padding:3px 12px}
+  .avg b{color:var(--main);font-size:16px}
+  td.g small{display:block;font-size:11.5px;font-weight:600;opacity:.85}
+  .lvlA{color:#1b7a43} .lvlB{color:#3a8f2f} .lvlC{color:#c47a00} .lvlD{color:#c0392b}
+  td.lvlA{background:#eef8f1} td.lvlB{background:#f3f9ee} td.lvlC{background:#fff6e6} td.lvlD{background:#fdecea}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px;font-size:13px}
+  .legend span{border:1px solid #e1e8e6;border-radius:20px;padding:3px 10px;background:#fff}
   td.grp{background:#fbf6e9;color:#7a5a00;font-weight:700;text-align:right}
   .code{display:inline-block;direction:ltr;background:#e6f3ef;color:var(--main);border-radius:6px;padding:0 6px;font-size:12.5px;font-weight:700;margin-left:4px}
   .good{color:var(--ok)} .low{color:var(--bad)} .none{color:#aab}
@@ -125,7 +133,10 @@ async function loadDB() {
   }
 }
 
+const LEVELS = { A: 'متحكم جيد', B: 'متحكم', C: 'متحكم جزئيا', D: 'غير متحكم' };
 function gradeClass(v, max) {
+  const L = String(v || '').trim().toUpperCase();
+  if (LEVELS[L]) return 'lvl lvl' + L;
   const n = parseFloat(String(v).replace(',', '.'));
   if (isNaN(n)) return 'none';
   return n >= max / 2 ? 'good' : 'low';
@@ -137,18 +148,21 @@ function render(rec) {
   const subs = (rec.s || []).filter(s => s.g.some(g => g[1] !== '' && g[1] != null));
   for (const s of subs) {
     const isComp = s.g.some(g => g[3]);
-    h += `<div class="subject"><h3>${esc(s.m)}</h3><table><tr><th>${isComp ? 'الكفاية' : 'المكوّن'}</th><th style="width:110px">النقطة</th></tr>`;
+    const hasLvl = s.g.some(g => LEVELS[String(g[1] || '').toUpperCase()]);
+    h += `<div class="subject"><h3>${esc(s.m)}${s.a ? `<span class="avg">معدل المرحلة: <b>${esc(String(s.a).replace('.', ','))}</b> / 10</span>` : ''}</h3><table><tr><th>${isComp ? 'الكفاية' : 'المكوّن'}</th><th style="width:120px">${hasLvl ? 'مستوى التحكم' : 'النقطة'}</th></tr>`;
     let lastGroup = null;
     for (const g of s.g) {
       const [label, val, group, desc] = g;
       if (group && group !== lastGroup) { h += `<tr><td colspan="2" class="grp">${esc(group)}</td></tr>`; lastGroup = group; }
       const v = val === '' || val == null ? '—' : val;
       h += `<tr><td class="lbl">${desc ? `<span class="code">${esc(label)}</span> ${esc(desc)}` : esc(label)}</td>
-            <td class="g ${gradeClass(val, max)}">${esc(v)}</td></tr>`;
+            <td class="g ${gradeClass(val, max)}">${esc(v)}${LEVELS[String(val || '').toUpperCase()] ? `<small>${LEVELS[String(val).toUpperCase()]}</small>` : ''}</td></tr>`;
     }
     h += '</table></div>';
   }
   if (!subs.length) h += '<p>لا توجد نقط مسجلة بعد.</p>';
+  if (subs.some(s => s.g.some(g => LEVELS[String(g[1] || '').toUpperCase()])))
+    h += `<div class="legend">${Object.entries(LEVELS).map(([k, t]) => `<span class="lvl lvl${k}"><b>${k}</b> ${t}</span>`).join('')}</div>`;
   h += `<div class="row no-print" style="justify-content:center;margin-top:14px">
           <button onclick="window.print()">طباعة</button>
           <button class="ghost" onclick="resetView()">رقم آخر</button></div>`;

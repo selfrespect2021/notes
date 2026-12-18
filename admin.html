@@ -7,6 +7,7 @@
 <title>لوحة الأستاذ – نقط المراقبة المستمرة</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
   :root{--main:#0f5c4a;--main2:#14806a;--gold:#c99a2e;--bg:#f3f6f5;--ink:#1d2b28;--muted:#6b7c78;--bad:#c0392b;--ok:#1f8a4c}
   *{box-sizing:border-box}
@@ -75,9 +76,9 @@
 <section class="card">
   <h2><span class="n">2</span>ملفات النقط من مسار</h2>
   <div class="drop" id="drop">
-    <b>اسحب ملفات «ملف الكفايات» وملفات export_notesCC هنا أو انقر للاختيار</b><br>
+    <b>اسحب ملفات «ملف الكفايات» (PDF أو Excel) وملفات export_notesCC هنا أو انقر للاختيار</b><br>
     <span class="muted">يمكن اختيار عدة ملفات (عدة أقسام أو مواد أو مراحل) دفعة واحدة — ملفات export_notesCC تُضيف نقط المادة وتربط أرقام مسار معاً</span>
-    <input type="file" id="file" multiple accept=".xlsx,.xls" hidden>
+    <input type="file" id="file" multiple accept=".xlsx,.xls,.pdf" hidden>
   </div>
   <div class="log" id="log"></div>
   <div id="sheets"></div>
@@ -356,6 +357,93 @@ function parseNotesCC(rows, sheetName, fileName) {
 
 /* ---------- file intake ---------- */
 let pending = [];
+/* ---------- parser 4: Massar "LivretsDeCompetences" PDF (one page per student) ---------- */
+// Massar PDFs store Arabic as presentation forms shifted by -0xFB00 and in visual (reversed) order.
+const PDF_SPECIAL = { 0x03: ' ', 0x10: '-', 0x11: '.', 0x1d: ':', 0x0f: ',', 0x0BCC: '\uFDF2', 0xB7: '\uFE87', 0x02EF: '\u0621', 0x02ED: '\u061B', 0x02EC: '\u060C', 0x053C: '\u0671' };
+function pdfDecode(s) {
+  if (!/[\u0380-\u03FF\u0BCC\u02EC-\u02EF\u053C\u00B7]/.test(s)) return s.replace(/[\x00-\x1f]/g, m => PDF_SPECIAL[m.charCodeAt(0)] || ' ').replace(/\s+/g, ' ').trim();
+  const out = [];
+  for (const ch of s) {
+    const cp = ch.codePointAt(0);
+    if (PDF_SPECIAL[cp] !== undefined) out.push(PDF_SPECIAL[cp]);
+    else if (cp >= 0x0380 && cp <= 0x03FF) out.push(String.fromCharCode(cp + 0xFB00));
+    else out.push(ch);
+  }
+  // reverse runs of Arabic but keep digit/latin runs readable
+  return out.reverse().join('').normalize('NFKC')
+    .replace(/[0-9A-Za-z]+/g, m => /[\u0600-\u06FF]/.test(s) ? m.split('').reverse().join('') : m)
+    .replace(/\s+/g, ' ').trim();
+}
+
+function parseLivretPage(items) {
+  const it = items.filter(i => i.str && i.str.replace(/[\x00-\x1f\s]/g, '')).map(i => ({ raw: i.str, s: pdfDecode(i.str), x: i.transform[4], y: i.transform[5] }));
+  const code = it.find(i => /^[A-Z]\d{9}$/.test(i.s));
+  if (!code) return null;
+  const nameIt = it.filter(i => i.x < 185 && i.y < code.y - 8 && i.y > code.y - 22 && i.s !== ':').sort((a, b) => a.x - b.x)[0];
+  const cls = it.find(i => /^\d[A-Z]{2,5}-?\d+$/.test(i.s));
+  const phaseLbl = it.find(i => i.s === 'المرحلة');
+  const phaseNum = phaseLbl && it.find(i => /^\d$/.test(i.s) && Math.abs(i.y - phaseLbl.y) < 4 && i.x < phaseLbl.x);
+  const year = it.find(i => /^\d{4}\/\d{4}$/.test(i.s));
+
+  const tables = it.filter(i => (i.x >= 290 && i.s === 'الرمز') || (i.x < 290 && i.s === 'Code'))
+    .map(t => ({ t, right: t.x >= 290 }));
+  const subjects = [];
+  for (const { t, right } of tables) {
+    const inCol = i => right ? i.x >= 290 : i.x < 290;
+    const below = tables.filter(o => o.right === right && o.t.y < t.y).map(o => o.t.y);
+    const floor = below.length ? Math.max(...below) : -1;
+    const inTable = i => inCol(i) && i.y < t.y - 4 && i.y > floor + 4;
+    const title = it.filter(i => inCol(i) && Math.abs(i.y - (t.y + 20)) < 8 && /[\u0600-\u06FF]/.test(i.s))
+      .sort((a, b) => b.x - a.x).map(i => i.s).join(' ').trim();
+    // competence codes
+    const codeRe = /^(\d\.)?[A-Z]{1,3}\d*$/;
+    let codes = it.filter(i => inTable(i) && (right ? i.x >= 540 : i.x < 45) && codeRe.test(i.s.trim()))
+      .sort((a, b) => b.y - a.y);
+    const merged = [];
+    for (const c of codes) {
+      const prev = merged[merged.length - 1];
+      if (/^[A-Z]$/.test(c.s) && prev && prev.y - c.y < 14) { prev.s += c.s; continue; }
+      merged.push({ ...c, s: c.s.trim() });
+    }
+    codes = merged;
+    const gradeX = right ? [300, 330] : [265, 295];
+    const grades = it.filter(i => inTable(i) && i.x >= gradeX[0] && i.x <= gradeX[1] && /^[A-D]$/.test(i.s));
+    const descItems = it.filter(i => inTable(i) && (right ? (i.x > 325 && i.x < 540) : (i.x > 44 && i.x < 265)) && !/\/\s*10$/.test(i.s) && i.s !== ':');
+    const rows = codes.map((c, k) => {
+      const top = k ? (codes[k - 1].y + c.y) / 2 : c.y + 12;
+      const bot = k < codes.length - 1 ? (codes[k + 1].y + c.y) / 2 : c.y - 14;
+      const g = grades.filter(i => i.y <= top && i.y > bot).sort((a, b) => Math.abs(a.y - c.y) - Math.abs(b.y - c.y))[0];
+      const ds = descItems.filter(i => i.y <= top && i.y > bot && !/^(المعدل|معدل|Moyenne)/.test(i.s));
+      const lines = {};
+      ds.forEach(i => { const ky = Math.round(i.y / 4); (lines[ky] = lines[ky] || []).push(i); });
+      const desc = Object.keys(lines).sort((a, b) => b - a)
+        .map(ky => lines[ky].sort((a, b) => right ? b.x - a.x : a.x - b.x).map(i => i.s).join(' ')).join(' ')
+        .replace(/\s+/g, ' ').replace(/\s+([.،؛:,])/g, '$1').trim();
+      return [c.s, g ? g.s : '', '', desc];
+    });
+    const avgIt = it.find(i => inTable(i) && /^\d+[.,]\d+\s*\/\s*10$/.test(i.s.trim()));
+    subjects.push({ title: title || (right ? 'مادة' : 'Français'), rows, avg: avgIt ? avgIt.s.split('/')[0].trim().replace(',', '.') : '' });
+  }
+  return {
+    code: code.s, name: nameIt ? nameIt.s : '', cls: cls ? cls.s : '',
+    period: phaseNum ? 'المرحلة ' + phaseNum.s : '', year: year ? year.s : '', subjects
+  };
+}
+
+
+async function readPdfLivrets(file) {
+  if (!window.pdfjsLib) throw new Error('pdf.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), verbosity: 0 }).promise;
+  const out = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const r = parseLivretPage((await page.getTextContent()).items);
+    if (r) out.push(r);
+  }
+  return out;
+}
+
 async function readRows(file) {
   const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
   return wb.SheetNames.map(sn => ({ sn, rows: XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: true, blankrows: true }) }));
@@ -365,6 +453,21 @@ async function handleFiles(files) {
   const linkFiles = [];
   for (const f of files) {
     const base = f.name.replace(/\.[^.]+$/, '');
+    if (/\.pdf$/i.test(f.name)) {
+      try {
+        log('#log', `… جارٍ قراءة ${f.name}`, 'info');
+        const studs = await readPdfLivrets(f);
+        if (!studs.length) { log('#log', `✘ ${f.name}: لم يُتعرّف على صفحات «ملف الكفايات» في هذا الملف`, 'err'); continue; }
+        const byCls = {};
+        studs.forEach(st => (byCls[st.cls || '—'] = byCls[st.cls || '—'] || []).push(st));
+        for (const [cls, list] of Object.entries(byCls)) {
+          const subjects = [...new Set(list.flatMap(x => x.subjects.map(sb => sb.title)))];
+          pending.push({ type: 'pdf', fileName: base, cls, period: list[0].period, subject: subjects.join('، '), subjects, labels: subjects, students: list });
+        }
+        log('#log', `✔ ${f.name}: ${studs.length} تلميذ (${Object.keys(byCls).join('، ')})`, 'ok');
+      } catch (e) { log('#log', `✘ ${f.name}: تعذّرت قراءة ملف PDF`, 'err'); }
+      continue;
+    }
     try {
       let found = 0;
       for (const { sn, rows } of await readRows(f)) {
@@ -390,6 +493,22 @@ function renderPending() {
   if (!pending.length) { $('#sheets').innerHTML = ''; return; }
   let h = '<p class="muted" style="margin-top:12px">راجع المادة والقسم والمرحلة لكل ملف ثم اضغط «إضافة». تُعرض للتلميذ فقط الكفايات التي فيها نقط. إذا أعدت رفع نفس المادة ونفس المرحلة تُعوَّض النقط القديمة.</p>';
   pending.forEach((p, i) => {
+    if (p.type === 'pdf') {
+      const sampleP = p.students.slice(0, 5);
+      h += `<div class="card" style="background:#fafdfc;box-shadow:none;border:1px solid #e1e8e6">
+        <div class="grid">
+          <div><label>القسم</label><input data-i="${i}" data-k="cls" value="${esc(p.cls)}"></div>
+          <div><label>المرحلة</label><input data-i="${i}" data-k="period" value="${esc(p.period)}"></div>
+          <div class="muted" style="align-self:end;grid-column:span 2">${esc(p.fileName)} — ملف الكفايات (PDF): ${p.students.length} تلميذ، ${p.subjects.length} مواد: ${esc(p.subjects.join('، '))}</div>
+        </div>
+        <div class="scroll" style="max-height:190px"><table><tr><th>التلميذ</th><th>رقم مسار</th>${p.subjects.map(l => `<th>${esc(l)}<br><span class="muted">المعدل</span></th>`).join('')}</tr>
+        ${sampleP.map(s => `<tr><td>${esc(s.name)}</td><td dir="ltr">${esc(s.code)}</td>${p.subjects.map(t => { const sb = s.subjects.find(x => x.title === t); return `<td>${sb ? esc(sb.avg || '—') + ' <span class="muted">(' + sb.rows.map(r => r[1]).join('') + ')</span>' : '—'}</td>`; }).join('')}</tr>`).join('')}
+        ${p.students.length > sampleP.length ? `<tr><td colspan="${2 + p.subjects.length}" class="muted">… و${p.students.length - sampleP.length} آخرون</td></tr>` : ''}
+        </table></div>
+        <div class="row" style="margin-top:8px"><button data-add="${i}">إضافة</button><button class="ghost" data-skip="${i}">تجاهل</button></div>
+      </div>`;
+      return;
+    }
     const sample = p.students.slice(0, 5);
     h += `<div class="card" style="background:#fafdfc;box-shadow:none;border:1px solid #e1e8e6">
       <div class="grid">
@@ -411,13 +530,14 @@ function renderPending() {
   $('#sheets').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { if (commit(+b.dataset.add)) { pending.splice(+b.dataset.add, 1); renderPending(); linkReport(applyLinks()); } });
   $('#sheets').querySelectorAll('[data-skip]').forEach(b => b.onclick = () => { pending.splice(+b.dataset.skip, 1); renderPending(); });
   const all = $('#addAll'); if (all) all.onclick = () => {
-    if (pending.some(p => !p.subject)) { alert('المرجو كتابة اسم المادة لكل ملف.'); return; }
+    if (pending.some(p => p.type !== 'pdf' && !p.subject)) { alert('المرجو كتابة اسم المادة لكل ملف.'); return; }
     pending.forEach((_, i) => commit(i)); pending = []; renderPending(); linkReport(applyLinks());
   };
 }
 
 function commit(i) {
   const p = pending[i];
+  if (p.type === 'pdf') return commitPdf(p);
   if (!p.subject) { alert('المرجو كتابة اسم المادة.'); return false; }
   const subjKey = p.subject + (p.period ? ' – ' + p.period : '');
   for (const s of p.students) {
@@ -430,6 +550,29 @@ function commit(i) {
     else delete st.s[subjKey];
   }
   log('#log', p.labels.length ? `أُضيفت نقط «${subjKey}» – ${p.cls || 'بدون قسم'} (${p.students.length} تلميذ)` : `«${subjKey}» – ${p.cls}: لا نقط بعد، أُخذت أرقام مسار فقط`, 'info');
+  save(); invalidate();
+  return true;
+}
+
+function commitPdf(p) {
+  const byM = {};
+  for (const [k, st] of Object.entries(state.students)) if (st.m) byM[st.m] = k;
+  let added = 0;
+  for (const s of p.students) {
+    const key = byM[s.code] || ('M:' + s.code);
+    const st = state.students[key] || (state.students[key] = { n: s.name, c: p.cls, m: s.code, s: {} });
+    if (!st.n && s.name) st.n = s.name;
+    if (p.cls) st.c = p.cls;
+    st.m = s.code;
+    st.av = st.av || {};
+    for (const sb of s.subjects) {
+      const k = sb.title + (p.period ? ' – ' + p.period : '');
+      st.s[k] = sb.rows;
+      if (sb.avg) st.av[k] = sb.avg; else delete st.av[k];
+    }
+    added++;
+  }
+  log('#log', `أُضيفت نتائج ${p.period || ''} – ${p.cls} من ملف الكفايات (${added} تلميذ، ${p.subjects.length} مواد)`, 'info');
   save(); invalidate();
   return true;
 }
@@ -522,7 +665,7 @@ function refresh(statsOnly) {
   $('#preview').innerHTML = `<table><tr><th>القسم</th><th>الاسم</th><th style="width:150px">رقم مسار</th><th>النقط</th><th></th></tr>${rows.map(([key, s]) =>
     `<tr><td>${esc(s.c)}</td><td>${esc(s.n)}</td>
      <td><input data-code="${esc(key)}" value="${esc(s.m)}" dir="ltr" style="text-align:center;${!s.m ? 'border-color:#e6a49c;background:#fff6f5' : dup.has(s.m) ? 'border-color:#c0392b' : ''}" placeholder="J000000000"></td>
-     <td style="text-align:right;font-size:12.5px">${Object.entries(s.s).map(([m, g]) => `<b>${esc(m)}:</b> ${g.map(x => esc(x[0]) + ' ' + esc(x[1] || '—')).join(' | ')}`).join('<br>')}</td>
+     <td style="text-align:right;font-size:12.5px">${Object.entries(s.s).map(([m, g]) => `<b>${esc(m)}${s.av && s.av[m] ? ' [' + esc(s.av[m]) + '/10]' : ''}:</b> ${g.map(x => esc(x[0]) + ' ' + esc(x[1] || '—')).join(' | ')}`).join('<br>')}</td>
      <td><button class="danger" style="padding:4px 10px" data-del="${esc(key)}">حذف</button></td></tr>`).join('')}</table>`;
   $('#preview').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('حذف هذا التلميذ؟')) { delete state.students[b.dataset.del]; save(); invalidate(); refresh(); } });
   $('#preview').querySelectorAll('input[data-code]').forEach(inp => inp.addEventListener('change', e => {
@@ -552,7 +695,8 @@ async function build() {
   let skipped = 0;
   for (const s of Object.values(state.students)) {
     if (!s.m) { skipped++; continue; }
-    const r = byCode[s.m] || (byCode[s.m] = { n: s.n, c: s.c, s: {} });
+    const r = byCode[s.m] || (byCode[s.m] = { n: s.n, c: s.c, s: {}, av: {} });
+    Object.assign(r.av, s.av || {});
     if (s.n) r.n = s.n; if (s.c) r.c = s.c;
     Object.assign(r.s, s.s);
   }
@@ -566,7 +710,7 @@ async function build() {
   for (let i = 0; i < entries.length; i++) {
     const [code, s] = entries[i];
     const { id, key } = await derive(code, salt, ITER);
-    const rec = { n: s.n, c: s.c, s: Object.entries(s.s).map(([m, g]) => ({ m, g })) };
+    const rec = { n: s.n, c: s.c, s: Object.entries(s.s).map(([m, g]) => (s.av && s.av[m] ? { m, g, a: s.av[m] } : { m, g })) };
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(rec))));
     data[id] = b64e(iv) + ':' + b64e(ct);
